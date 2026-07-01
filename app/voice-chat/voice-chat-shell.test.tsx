@@ -20,7 +20,6 @@ type RealtimeFetchOptions = Readonly<{
 type RealtimeTestEnvironment = Readonly<{
   fetchMock: ReturnType<typeof createRealtimeFetchMock>;
   getUserMedia: ReturnType<typeof createGetUserMediaMock>;
-  permissionTrack: MediaStreamTrack;
   track: MediaStreamTrack;
 }>;
 
@@ -57,16 +56,16 @@ describe("VoiceChatShell", () => {
     expect(screen.getByText("아직 대화가 없습니다.")).toBeInTheDocument();
   });
 
-  it("requests microphone permission on first visit without creating a session", async () => {
-    const { fetchMock, getUserMedia, permissionTrack } = setupRealtimeTestEnvironment();
+  it("does not request microphone permission before the user starts a session", async () => {
+    const { fetchMock, getUserMedia } = setupRealtimeTestEnvironment();
 
     render(<VoiceChatShell />);
 
     await waitFor(() => {
-      expect(getUserMedia).toHaveBeenCalledWith({ audio: true });
+      expect(screen.getByLabelText("마이크")).toBeInTheDocument();
     });
 
-    expect(permissionTrack.stop).toHaveBeenCalled();
+    expect(getUserMedia).not.toHaveBeenCalled();
     expect(fetchMock).not.toHaveBeenCalled();
     expect(screen.getByRole("heading", { name: "대기 중" })).toBeInTheDocument();
   });
@@ -420,7 +419,7 @@ describe("VoiceChatShell", () => {
     fireEvent.click(screen.getByRole("button", { name: "시작" }));
 
     await waitFor(() => {
-      expect(getUserMedia).toHaveBeenCalledTimes(3);
+      expect(getUserMedia).toHaveBeenCalledTimes(2);
     });
   });
 
@@ -856,12 +855,9 @@ class FakeRTCPeerConnection {
 function setupRealtimeTestEnvironment(
   options: RealtimeFetchOptions = {},
 ): RealtimeTestEnvironment {
-  const permissionTrack = createFakeAudioTrack();
-  const permissionStream = createFakeMediaStream(permissionTrack);
   const track = createFakeAudioTrack();
   const stream = createFakeMediaStream(track);
   const getUserMedia = createGetUserMediaMock(
-    permissionStream,
     stream,
     options.audioInputDevices ?? [],
   );
@@ -885,7 +881,6 @@ function setupRealtimeTestEnvironment(
   return {
     fetchMock,
     getUserMedia,
-    permissionTrack,
     track,
   };
 }
@@ -939,19 +934,14 @@ function createFakeMediaStream(track: MediaStreamTrack): MediaStream {
 }
 
 function createGetUserMediaMock(
-  permissionStream: MediaStream,
   defaultStream: MediaStream,
   audioInputDevices: readonly FakeAudioInputDevice[],
 ) {
-  let unconstrainedRequestCount = 0;
-
   return vi.fn<MediaDevices["getUserMedia"]>(async (constraints) => {
     const requestedDeviceId = readRequestedAudioInputDeviceId(constraints);
 
     if (!requestedDeviceId) {
-      unconstrainedRequestCount += 1;
-
-      return unconstrainedRequestCount === 1 ? permissionStream : defaultStream;
+      return defaultStream;
     }
 
     const device = audioInputDevices.find(

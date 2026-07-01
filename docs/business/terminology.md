@@ -37,7 +37,6 @@ update_when:
 | transcript | transcript | 음성 입력이나 AI 음성 응답을 텍스트로 표현한 내용입니다. | UI, DB, API | 전사 텍스트, 대화 텍스트 | 번역문 | README, ADR 0001 |
 | final transcript | final transcript | delta가 아니라 완료 이벤트 기준으로 확정된 transcript입니다. DB 저장의 기본 기준입니다. | DB, API, event 처리 | 최종 transcript | 실시간 delta | README, ADR 0001 |
 | Realtime event | realtime event | OpenAI Realtime API data channel 또는 관련 API에서 들어오는 세션/음성/transcript/usage 이벤트입니다. | API, event 처리, DB | event | DB 이벤트와 혼용 | ADR 0001 |
-| spike | spike | 본 구현 전에 OpenAI Realtime WebRTC의 실제 응답 포맷과 이벤트 흐름을 확인하는 최소 실험입니다. | 계획, ADR | 기술 검증 | PoC 전체 구현 | README, ADR 0001 |
 
 ## 엔티티 용어
 
@@ -47,7 +46,7 @@ update_when:
 | 대화 세션 식별자 | `conversationId` | 우리 DB에서 하나의 대화 세션을 식별하는 id입니다. | DB, API, UI route | 로컬 conversation id | OpenAI session id | README, ADR 0001 |
 | OpenAI Realtime session/call id | OpenAI session/call id | 우리 `conversationId`와 연결되는 OpenAI Realtime 측 session 또는 call 식별자입니다. `session.created` 등에서 확인 가능한 값은 conversation metadata 보강에 사용합니다. | API, DB, event 처리 | OpenAI session id, call id | conversationId | README, ADR 0001 |
 | event id | event id | Realtime에서 들어오는 개별 event를 구분해 같은 transcript나 event가 중복 저장되지 않게 하는 식별자입니다. provider `event_id`가 없으면 browser `clientEventId`를 fallback으로 사용합니다. | event 처리, DB | provider event id, client event id | conversationId | README, ADR 0001 |
-| Realtime credential | client_secret / ephemeral credential | 브라우저가 OpenAI Realtime API에 연결할 때 사용하는 짧은 수명의 credential입니다. `/api/realtime/sessions` 또는 spike API가 서버에서 발급하며, 서버의 OpenAI API key를 대체하지 않습니다. | API, 보안, README | ephemeral credential | OpenAI API key | README, ADR 0001 |
+| Realtime credential | client_secret / ephemeral credential | 브라우저가 OpenAI Realtime API에 연결할 때 사용하는 짧은 수명의 credential입니다. `/api/realtime/sessions`가 인증 사용자 기준으로 서버에서 발급하며, 서버의 OpenAI API key를 대체하지 않습니다. | API, 보안, README | ephemeral credential | OpenAI API key | README, ADR 0001 |
 | 대화 메시지 | conversation message | 대화 세션 안에 저장되는 사용자 또는 AI의 최종 transcript 단위입니다. | DB, UI, API | 메시지 | raw event | ADR 0001 |
 | raw realtime event | raw realtime event | debugging, reconciliation, 비용 분석을 위해 `RealtimeEvent`에 저장하는 원본 Realtime event입니다. 대화 메시지는 final/done event에서 별도로 파생합니다. | DB, event 처리 | raw event | 대화 메시지 | ADR 0001 |
 | usage | usage | Realtime 응답이나 transcription 완료 이벤트에서 얻는 token/cost 추적용 사용량 정보입니다. | 비용 추적, DB, 로그 | 사용량 | 결제 금액 | README, ADR 0001 |

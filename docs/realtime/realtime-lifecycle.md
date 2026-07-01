@@ -1,6 +1,6 @@
 # Realtime Lifecycle Notes
 
-이 문서는 OpenAI Realtime WebRTC spike에서 관찰한 이벤트 흐름을 우리 애플리케이션의 UI/저장 관점 상태로 정리한다.
+이 문서는 OpenAI Realtime WebRTC 검증에서 관찰한 이벤트 흐름을 우리 애플리케이션의 UI/저장 관점 상태로 정리한다.
 
 중요한 구분:
 
@@ -47,7 +47,7 @@ stateDiagram-v2
 
 ## WebRTC VAD Flow
 
-현재 spike는 VAD enabled + automatic response 흐름이다. WebRTC에서는 브라우저가 microphone media track을 peer connection에 붙이면, 별도의 audio append client event 없이 사용자가 말할 수 있다.
+현재 구현은 VAD enabled + automatic response 흐름이다. WebRTC에서는 브라우저가 microphone media track을 peer connection에 붙이면, 별도의 audio append client event 없이 사용자가 말할 수 있다.
 
 ```mermaid
 sequenceDiagram
@@ -109,7 +109,7 @@ sequenceDiagram
 | `interrupted` | `input_audio_buffer.speech_started` during output, often followed by `output_audio_buffer.cleared` / `conversation.item.truncated` | 사용자가 assistant 발화를 끊음 | truncation reconciliation 필요 |
 | `error` | `error` | Realtime error | raw event 저장 후보 |
 
-현재 spike helper의 `RealtimeTurnState`는 더 작은 집합이다.
+현재 구현의 `RealtimeTurnState`는 더 작은 집합이다.
 
 | Current helper state | Derived state subset |
 | --- | --- |

@@ -208,8 +208,6 @@ sequenceDiagram
 
 대화 기록은 `/conversations`에서 조회합니다. 화면은 server component에서 인증 사용자 기준으로 DB를 직접 조회하고, 메시지가 있는 conversation만 목록에 노출하며, 각 카드의 인라인 transcript 어코디언으로 시간순 메시지를 확인합니다.
 
-`/realtime-spike`는 이 목표 구조의 디버그 전단계로 유지합니다. `POST /api/realtime/client-secret`로 ephemeral credential만 발급하고, 인증 사용자/DB conversation/persistence 없이 Realtime 이벤트 형태와 저장 경계를 관찰합니다.
-
 인증은 MVP 범위에 맞춰 seed user 기반 credentials 로그인과 HttpOnly JWT session cookie로 시작합니다. OAuth, email verification, WebAuthn, DB-backed session table은 초기 범위에서 제외하고, 서버 API는 `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me`를 기준으로 확장합니다.
 
 상세 의사결정은 [ADR 0001](docs/adr/0001-realtime-voice-agent-architecture.md)에 기록합니다.
@@ -254,8 +252,8 @@ Realtime WebRTC 이벤트 흐름과 앱 파생 상태 매핑은 [Realtime Lifecy
 
 1. [x] README/ADR에 구현 범위, 아키텍처, 미구현 사항을 정리합니다.
 2. [x] DB/Auth/OpenAI/env/test/shadcn 의존성을 추가합니다.
-3. [x] OpenAI Realtime WebRTC를 아주 작게 구현해 "안녕" 정도의 대화를 테스트하고 응답 포맷을 확인합니다.
-4. [x] spike 결과를 README/ADR에 반영합니다.
+3. [x] OpenAI Realtime WebRTC를 아주 작게 검증해 응답 포맷을 확인합니다.
+4. [x] Realtime 검증 결과를 README/ADR에 반영합니다.
 5. [x] Prisma schema, migration, seed user를 추가합니다.
 6. [x] JWT cookie 로그인 화면과 보호 라우트를 구현합니다.
 7. [x] ChatGPT realtime voice 채팅 UX를 참고해 voice chat UI shell을 구현합니다.

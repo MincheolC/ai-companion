@@ -10,7 +10,7 @@ MVP 구현 기준으로 채택합니다.
 
 구현은 단순해야 하지만, 실제 서비스 운영을 가정합니다. 따라서 로컬 실행 가능성, 인증, 대화 기록 저장의 정합성, 동시 접속 사용자 분리, 비용과 정확도 관찰 가능성을 초기 설계에 포함합니다.
 
-현재 repository는 최소 Next.js 애플리케이션에서 시작했습니다. 먼저 아키텍처와 구현 순서를 문서화하고, 이후 기반 의존성, 로컬 Docker Compose, OpenAI Realtime WebRTC spike를 작은 커밋 단위로 추가했습니다.
+현재 repository는 최소 Next.js 애플리케이션에서 시작했습니다. 먼저 아키텍처와 구현 순서를 문서화하고, 이후 기반 의존성, 로컬 Docker Compose, OpenAI Realtime WebRTC 검증을 작은 커밋 단위로 추가했습니다.
 
 ## 결정
 
@@ -20,7 +20,7 @@ MVP 구현 기준으로 채택합니다.
 - 로컬 저장소는 PostgreSQL과 Prisma를 사용합니다.
 - 로컬 PostgreSQL은 `docker-compose.yml`로 실행합니다.
 - 인증은 MVP에서 custom JWT session cookie로 시작합니다.
-- DB와 event 저장 모델을 확정하기 전에 작은 Realtime WebRTC spike를 먼저 구현하고, 관찰한 event lifecycle을 durable schema 설계 기준에 반영합니다.
+- DB와 event 저장 모델을 확정하기 전에 작은 Realtime WebRTC 검증을 먼저 수행하고, 관찰한 event lifecycle을 durable schema 설계 기준에 반영합니다.
 
 ## 구조
 
@@ -58,34 +58,7 @@ sequenceDiagram
 
 현재 구현된 `/voice-chat`는 인증 사용자 기준으로 Realtime session API와 browser WebRTC flow를 수행합니다. 서버는 `OPENAI_API_KEY`를 브라우저에 노출하지 않고 `/v1/realtime/client_secrets`로 ephemeral credential을 발급하며, `OpenAI-Safety-Identifier`에는 `sha256(user.id)` 기반 pseudonymous identifier를 보냅니다. 브라우저는 microphone media track과 `oai-events` data channel을 붙인 뒤 `/v1/realtime/calls`에 SDP offer를 보내고, data channel event로 live turn/transcript/usage 후보 상태를 갱신합니다. 이 event는 짧게 buffer한 뒤 `POST /api/conversations/[conversationId]/realtime-events`로 durable 저장합니다. 서버는 raw `RealtimeEvent`를 event id 기준으로 중복 방지하고, final/done event에서 `ConversationMessage`를 파생합니다.
 
-저장된 대화는 `/conversations`와 `/conversations/[conversationId]`에서 조회합니다. 두 화면은 server component에서 현재 인증 사용자의 `userId`로 DB를 직접 조회하고, owner가 아닌 conversation은 노출하지 않습니다.
-
-`/realtime-spike`는 이 목표 구조의 디버그 전단계입니다. 인증/DB/저장 없이 ephemeral credential 발급, WebRTC 연결, raw event 관찰, 로컬 임시 로그 저장만 검증합니다.
-
-```mermaid
-sequenceDiagram
-  actor User as 사용자
-  participant Browser as Realtime Spike Page
-  participant Next as Next.js API
-  participant Tmp as Temporary Event Logs
-  participant OpenAI as OpenAI Realtime API
-
-  User->>Browser: spike 화면 접속
-  Browser->>Next: POST /api/realtime/client-secret
-  Next->>OpenAI: POST /v1/realtime/client_secrets
-  OpenAI-->>Next: ephemeral credential
-  Next-->>Browser: client secret + model metadata
-
-  Browser->>OpenAI: WebRTC SDP offer to /v1/realtime/calls
-  Browser->>OpenAI: microphone media track
-  OpenAI-->>Browser: assistant audio stream
-  OpenAI-->>Browser: data channel events
-
-  Browser->>Browser: raw event, transcript, usage 후보 표시
-  User->>Browser: 종료
-  Browser->>Next: POST /api/realtime/event-log
-  Next->>Tmp: raw event log 저장
-```
+저장된 대화는 `/conversations`에서 조회합니다. 화면은 server component에서 현재 인증 사용자의 `userId`로 DB를 직접 조회하고, owner가 아닌 conversation은 노출하지 않습니다.
 
 ## 판단 근거
 
@@ -103,20 +76,20 @@ sequenceDiagram
 
 raw WebSocket audio pipeline을 직접 구현하면 audio chunk encoding, buffering, playback, interruption 처리를 더 많이 직접 다뤄야 합니다. 브라우저 기반 음성 에이전트 MVP에서는 WebRTC가 구현 범위와 UX 안정성 측면에서 더 적합합니다.
 
-### Realtime spike를 먼저 만든다
+### Realtime WebRTC를 먼저 검증한다
 
-문서만 보고 저장 모델을 먼저 확정하지 않습니다. 아주 작은 "안녕" 수준의 Realtime WebRTC spike를 먼저 구현해 실제 응답 포맷과 이벤트 흐름을 확인했습니다.
+문서만 보고 저장 모델을 먼저 확정하지 않습니다. 아주 작은 "안녕" 수준의 Realtime WebRTC 검증을 먼저 구현해 실제 응답 포맷과 이벤트 흐름을 확인했습니다.
 
-spike에서 확인할 항목은 다음과 같습니다.
+초기 검증에서 확인할 항목은 다음과 같습니다.
 
 - 브라우저가 assistant audio를 어떤 방식으로 수신하는지
 - 사용자 transcript, assistant transcript, turn state, usage 관련 data channel event가 어떻게 오는지
 - 어떤 id를 idempotent 저장 기준으로 사용할 수 있는지
 - delta event와 final/done event의 저장 경계를 어떻게 나누는 것이 자연스러운지
 
-spike에서 확인한 Realtime event lifecycle과 앱 파생 상태 매핑은 [Realtime Lifecycle Notes](../realtime/realtime-lifecycle.md)에 별도 정리합니다. durable schema는 이 결과를 기준으로 확정합니다.
+초기 검증에서 확인한 Realtime event lifecycle과 앱 파생 상태 매핑은 [Realtime Lifecycle Notes](../realtime/realtime-lifecycle.md)에 별도 정리합니다. durable schema는 이 결과를 기준으로 확정합니다.
 
-2026-07-01 로컬 spike에서 확인한 핵심 결과는 다음과 같습니다.
+2026-07-01 로컬 Realtime WebRTC 검증에서 확인한 핵심 결과는 다음과 같습니다.
 
 - WebRTC에서는 microphone media track을 peer connection에 붙이면 별도 audio append client event 없이 VAD가 `input_audio_buffer.speech_started`, `input_audio_buffer.speech_stopped`, `input_audio_buffer.committed`를 발생시킵니다.
 - 사용자 최종 transcript와 input transcription usage는 `conversation.item.input_audio_transcription.completed`에서 옵니다.
@@ -168,8 +141,8 @@ Realtime voice session은 대화가 길어질수록 이후 turn의 입력 contex
 
 1. [x] README/ADR에 구현 범위, 아키텍처, 미구현 사항을 정리합니다.
 2. [x] DB/Auth/OpenAI/env/test/shadcn 의존성을 추가합니다.
-3. [x] OpenAI Realtime WebRTC를 최소 구현해 "안녕" 대화를 테스트합니다.
-4. [x] spike 결과를 README/ADR에 반영합니다.
+3. [x] OpenAI Realtime WebRTC를 최소 검증해 "안녕" 대화를 테스트합니다.
+4. [x] Realtime 검증 결과를 README/ADR에 반영합니다.
 5. [x] Prisma schema, migration, seed user를 추가합니다.
 6. [x] JWT cookie 로그인 화면과 보호 라우트를 구현합니다.
 7. [x] voice chat UI shell을 구현합니다.
