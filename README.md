@@ -267,3 +267,15 @@ Realtime WebRTC 이벤트 흐름과 앱 파생 상태 매핑은 [Realtime Lifecy
 - 긴 대화의 context와 비용 증가를 제어하기 위해 truncation 또는 summary 전략을 도입합니다.
 - 실제 마이크 환경, 억양, 배경 소음, 도메인 용어를 포함한 음성 평가셋을 만듭니다.
 - session lifecycle, latency, usage, failure를 관찰할 수 있는 운영용 observability를 추가합니다.
+
+## 운영 전 필수 보안 고려 사항
+
+현재 구현은 MVP와 로컬/과제 검증을 우선한 형태입니다. 운영 서비스로 전환할 때는 최소 다음 항목을 먼저 보강해야 합니다.
+
+- 로그인과 상태 변경 API에는 CSRF 방어를 추가합니다. `Origin`/`Referer` 검증을 사용할 경우 `cloudflared` quick tunnel처럼 도메인이 매번 바뀌는 수동 테스트를 막지 않도록 현재 request origin 기준 검증, 명시적 env allowlist, 또는 개발용 `*.trycloudflare.com` 허용을 분리합니다.
+- seed/demo 계정은 운영 환경에서 사용할 수 없게 합니다. 이 제한은 접속 도메인이 아니라 `NODE_ENV`, `ALLOW_DEMO_USERS`, `ENABLE_SEED_LOGIN` 같은 명시 설정 기준으로 판단합니다.
+- 로그인, Realtime client secret 발급, Realtime event 저장 API에는 사용자/IP 기준 rate limit과 abuse quota를 둡니다. 동시 음성 테스트에서는 같은 tunnel을 공유할 수 있으므로 IP 단독 제한보다 `IP + email/userId` 조합을 우선 검토합니다.
+- Realtime event 저장은 request body byte limit, JSON depth/string length limit, event type allowlist, FINISHED conversation 저장 거부를 적용합니다. transcript나 usage를 과금/감사 근거로 쓰려면 client-supplied event가 아니라 server-side trusted channel에서 검증합니다.
+- client secret, 사용자 정보, 인증 상태 응답에는 `Cache-Control: no-store, private`와 `Pragma: no-cache`를 명시합니다.
+- OpenAI provider error detail은 사용자 응답에 그대로 노출하지 않고, generic error와 request id만 반환합니다. 상세 진단 정보는 서버 로그에 sanitized 형태로 남깁니다.
+- JWT session은 운영 기준에 맞게 만료 시간을 줄이거나 DB-backed session, `jti`, session version 등으로 logout/password reset 이후 서버 측 revoke가 가능하게 합니다.
