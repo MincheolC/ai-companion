@@ -76,6 +76,7 @@ model ConversationMessage {
   @@index([eventId])
   @@index([itemId])
   @@index([responseId])
+  @@unique([conversationId, eventId])
   @@map("conversation_messages")
 }
 

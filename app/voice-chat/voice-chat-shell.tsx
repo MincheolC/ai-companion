@@ -98,6 +98,7 @@ export function VoiceChatShell({ user }: VoiceChatShellProps) {
     isMuted,
     model,
     openaiSessionId,
+    persistenceError,
     remoteAudioRef,
     start,
     status,
@@ -128,6 +129,14 @@ export function VoiceChatShell({ user }: VoiceChatShellProps) {
               <AlertCircle aria-hidden="true" />
               <AlertTitle>연결 오류</AlertTitle>
               <AlertDescription>{errorMessage}</AlertDescription>
+            </Alert>
+          ) : null}
+
+          {persistenceError ? (
+            <Alert className="w-full max-w-md">
+              <AlertCircle aria-hidden="true" />
+              <AlertTitle>저장 경고</AlertTitle>
+              <AlertDescription>{persistenceError}</AlertDescription>
             </Alert>
           ) : null}
 

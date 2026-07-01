@@ -9,6 +9,8 @@ import {
   type RealtimeEventSummary,
 } from "@/lib/realtime/realtime-event-summary";
 
+import { useRealtimeEventPersistence } from "./use-realtime-event-persistence";
+
 export type VoiceConnectionStatus =
   | "idle"
   | "requesting_microphone"
@@ -56,6 +58,7 @@ type UseRealtimeVoiceSessionResult = Readonly<{
   isMuted: boolean;
   model: string | null;
   openaiSessionId: string | null;
+  persistenceError: string | null;
   remoteAudioRef: RefObject<HTMLAudioElement | null>;
   start: () => Promise<void>;
   status: VoiceConnectionStatus;
@@ -76,6 +79,12 @@ export function useRealtimeVoiceSession(): UseRealtimeVoiceSessionResult {
   const patchedOpenAiSessionIdRef = useRef<string | null>(null);
   const patchingOpenAiSessionIdRef = useRef<OpenAiSessionPatchInFlight | null>(null);
   const finishingConversationIdsRef = useRef<ReadonlySet<string>>(new Set());
+  const {
+    enqueueRealtimeEvent,
+    flushRealtimeEvents,
+    persistenceError,
+    resetRealtimeEventPersistence,
+  } = useRealtimeEventPersistence();
 
   const [status, setStatus] = useState<VoiceConnectionStatus>("idle");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -116,7 +125,8 @@ export function useRealtimeVoiceSession(): UseRealtimeVoiceSessionResult {
     setExpiresAt(null);
     setSummary(createEmptyRealtimeEventSummary());
     setErrorMessage(null);
-  }, []);
+    resetRealtimeEventPersistence();
+  }, [resetRealtimeEventPersistence]);
 
   const finishConversation = useCallback(async (nextConversationId: string): Promise<void> => {
     if (finishingConversationIdsRef.current.has(nextConversationId)) {
@@ -147,6 +157,12 @@ export function useRealtimeVoiceSession(): UseRealtimeVoiceSessionResult {
   const finishConversationWithErrorMessage = useCallback(
     async (nextConversationId: string, fallbackMessage: string): Promise<void> => {
       try {
+        await flushRealtimeEvents(nextConversationId);
+      } catch {
+        // Persistence warning is surfaced by useRealtimeEventPersistence.
+      }
+
+      try {
         await finishConversation(nextConversationId);
       } catch (error) {
         if (conversationIdRef.current === nextConversationId) {
@@ -156,7 +172,7 @@ export function useRealtimeVoiceSession(): UseRealtimeVoiceSessionResult {
         }
       }
     },
-    [finishConversation],
+    [finishConversation, flushRealtimeEvents],
   );
 
   const failCurrentSession = useCallback(
@@ -263,13 +279,19 @@ export function useRealtimeVoiceSession(): UseRealtimeVoiceSessionResult {
     (event: unknown): void => {
       setSummary((previous) => summarizeRealtimeEvent(previous, event));
 
+      const currentConversationId = conversationIdRef.current;
+
+      if (currentConversationId) {
+        enqueueRealtimeEvent(currentConversationId, event);
+      }
+
       const sessionId = readSessionIdFromCreatedEvent(event);
 
       if (sessionId) {
         void patchOpenAiSessionId(sessionId);
       }
     },
-    [patchOpenAiSessionId],
+    [enqueueRealtimeEvent, patchOpenAiSessionId],
   );
 
   const start = useCallback(async (): Promise<void> => {
@@ -476,6 +498,12 @@ export function useRealtimeVoiceSession(): UseRealtimeVoiceSessionResult {
 
     if (currentConversationId) {
       try {
+        await flushRealtimeEvents(currentConversationId);
+      } catch {
+        // Persistence warning is surfaced separately and should not block finish.
+      }
+
+      try {
         await finishConversation(currentConversationId);
       } catch (error) {
         setErrorMessage(
@@ -487,7 +515,7 @@ export function useRealtimeVoiceSession(): UseRealtimeVoiceSessionResult {
     }
 
     setStatus("ended");
-  }, [cleanupConnection, finishConversation]);
+  }, [cleanupConnection, finishConversation, flushRealtimeEvents]);
 
   useEffect(() => {
     return () => {
@@ -515,6 +543,7 @@ export function useRealtimeVoiceSession(): UseRealtimeVoiceSessionResult {
     isMuted: status === "muted",
     model,
     openaiSessionId,
+    persistenceError,
     remoteAudioRef,
     start,
     status,

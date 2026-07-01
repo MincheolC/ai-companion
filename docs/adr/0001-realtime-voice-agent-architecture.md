@@ -56,7 +56,9 @@ sequenceDiagram
   Next->>DB: conversation 종료
 ```
 
-현재 구현된 `/voice-chat`는 인증 사용자 기준으로 Realtime session API와 browser WebRTC flow를 수행합니다. 서버는 `OPENAI_API_KEY`를 브라우저에 노출하지 않고 `/v1/realtime/client_secrets`로 ephemeral credential을 발급하며, `OpenAI-Safety-Identifier`에는 `sha256(user.id)` 기반 pseudonymous identifier를 보냅니다. 브라우저는 microphone media track과 `oai-events` data channel을 붙인 뒤 `/v1/realtime/calls`에 SDP offer를 보내고, data channel event로 live turn/transcript/usage 후보 상태를 갱신합니다. 이 단계에서는 `Conversation` 생성, `openaiSessionId` 보강, 종료 metadata만 저장하고, transcript/event durable 저장은 다음 단계로 남깁니다.
+현재 구현된 `/voice-chat`는 인증 사용자 기준으로 Realtime session API와 browser WebRTC flow를 수행합니다. 서버는 `OPENAI_API_KEY`를 브라우저에 노출하지 않고 `/v1/realtime/client_secrets`로 ephemeral credential을 발급하며, `OpenAI-Safety-Identifier`에는 `sha256(user.id)` 기반 pseudonymous identifier를 보냅니다. 브라우저는 microphone media track과 `oai-events` data channel을 붙인 뒤 `/v1/realtime/calls`에 SDP offer를 보내고, data channel event로 live turn/transcript/usage 후보 상태를 갱신합니다. 이 event는 짧게 buffer한 뒤 `POST /api/conversations/[conversationId]/realtime-events`로 durable 저장합니다. 서버는 raw `RealtimeEvent`를 event id 기준으로 중복 방지하고, final/done event에서 `ConversationMessage`를 파생합니다.
+
+저장된 대화는 `/conversations`와 `/conversations/[conversationId]`에서 조회합니다. 두 화면은 server component에서 현재 인증 사용자의 `userId`로 DB를 직접 조회하고, owner가 아닌 conversation은 노출하지 않습니다.
 
 `/realtime-spike`는 이 목표 구조의 디버그 전단계입니다. 인증/DB/저장 없이 ephemeral credential 발급, WebRTC 연결, raw event 관찰, 로컬 임시 로그 저장만 검증합니다.
 
@@ -136,6 +138,13 @@ delta event는 UI의 실시간 반응성을 위해 사용합니다. DB에 저장
 
 각 메시지와 이벤트는 `userId`, 로컬 `conversationId`, OpenAI session/call id, provider/client event id, 가능한 경우 `item_id`와 `response_id`에 연결합니다.
 
+현재 구현은 이 기준을 다음처럼 적용합니다.
+
+- raw event는 `RealtimeEvent`에 `conversationId + eventId` unique 기준으로 저장합니다. provider `event_id`가 없으면 browser가 생성한 `clientEventId`를 fallback으로 사용합니다.
+- transcript message는 `ConversationMessage`에 `conversationId + eventId` unique 기준으로 저장합니다.
+- `response.done`은 같은 `responseId`의 assistant message에 usage를 보강하고, transcript done event가 없을 때만 `response.output`에서 fallback message를 만듭니다.
+- `conversation.item.truncated`와 `output_audio_buffer.cleared`는 raw event로 저장하고, 연결 가능한 assistant message는 `INTERRUPTED`로 표시합니다.
+
 ### 동시 접속 사용자 분리
 
 요구사항의 동시 접속은 여러 사용자가 각각 독립적인 1:1 AI 대화를 동시에 할 수 있다는 뜻입니다.
@@ -165,7 +174,7 @@ Realtime voice session은 대화가 길어질수록 이후 turn의 입력 contex
 6. [x] JWT cookie 로그인 화면과 보호 라우트를 구현합니다.
 7. [x] voice chat UI shell을 구현합니다.
 8. [x] Realtime session API와 WebRTC client flow를 본 구현합니다.
-9. [ ] transcript 저장과 대화 기록 조회를 구현합니다.
+9. [x] transcript 저장과 대화 기록 조회를 구현합니다.
 10. [ ] 집중 테스트와 최종 README 업데이트를 진행합니다.
 
 ## 결과와 트레이드오프

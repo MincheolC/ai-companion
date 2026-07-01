@@ -7,6 +7,8 @@ import { VoiceChatShell } from "./voice-chat-shell";
 
 type RealtimeFetchOptions = Readonly<{
   conversationIds?: readonly string[];
+  eventPersistenceResponse?: Promise<Response>;
+  eventPersistenceResponseStatus?: number;
   failOpenAiSessionPatchOnce?: boolean;
   finishResponse?: Promise<Response>;
   finishResponseStatusByConversationId?: Readonly<Record<string, number>>;
@@ -28,6 +30,7 @@ type Deferred<T> = Readonly<{
   reject: (reason?: unknown) => void;
   resolve: (value: T) => void;
 }>;
+type FetchMockCall = readonly [RequestInfo | URL, RequestInit?];
 
 const user: SafeUser = {
   id: "user_123",
@@ -42,6 +45,7 @@ describe("VoiceChatShell", () => {
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
+    vi.useRealTimers();
     latestDataChannel = null;
     latestPeerConnection = null;
   });
@@ -128,6 +132,95 @@ describe("VoiceChatShell", () => {
     );
   });
 
+  it("persists data channel events in a batch", async () => {
+    const { fetchMock } = setupRealtimeTestEnvironment();
+
+    render(<VoiceChatShell user={user} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "시작" }));
+
+    await waitFor(() => {
+      expect(latestDataChannel).not.toBeNull();
+    });
+    latestDataChannel?.emitOpen();
+    await screen.findByText("connected");
+
+    emitPersistenceThresholdEvents();
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/conversations/conversation_123/realtime-events",
+        expect.objectContaining({
+          method: "POST",
+        }),
+      );
+    });
+
+    const persistenceCall = findRealtimeEventPersistenceCall(fetchMock, "conversation_123");
+    const body = readJsonRequestBody(persistenceCall?.[1]?.body);
+    const events = readEventsFromPersistenceBody(body);
+
+    expect(events.slice(0, 2)).toMatchObject([
+      {
+        event: {
+          event_id: "event_user_1",
+          transcript: "안녕",
+        },
+      },
+      {
+        event: {
+          event_id: "event_assistant_1",
+          transcript: "반가워요.",
+        },
+      },
+    ]);
+    expect(events).toHaveLength(10);
+  });
+
+  it("chunks queued persistence events to the server payload limit", async () => {
+    const firstPersistenceResponse = createDeferred<Response>();
+    const { fetchMock } = setupRealtimeTestEnvironment({
+      eventPersistenceResponse: firstPersistenceResponse.promise,
+    });
+
+    render(<VoiceChatShell user={user} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "시작" }));
+
+    await waitFor(() => {
+      expect(latestDataChannel).not.toBeNull();
+    });
+    latestDataChannel?.emitOpen();
+    await screen.findByText("connected");
+
+    emitNumberedPersistenceEvents(10, 0);
+
+    await waitFor(() => {
+      expect(findRealtimeEventPersistenceCalls(fetchMock, "conversation_123")).toHaveLength(1);
+    });
+
+    emitNumberedPersistenceEvents(205, 10);
+    firstPersistenceResponse.resolve(createPersistenceResponse("conversation_123"));
+
+    await waitFor(() => {
+      expect(
+        findRealtimeEventPersistenceCalls(fetchMock, "conversation_123").length,
+      ).toBeGreaterThanOrEqual(4);
+    });
+
+    const [, ...queuedCalls] = findRealtimeEventPersistenceCalls(
+      fetchMock,
+      "conversation_123",
+    );
+    const queuedBatchSizes = queuedCalls
+      .map(([, init]) => readJsonRequestBody(init?.body))
+      .map(readEventsFromPersistenceBody)
+      .map((events) => events.length)
+      .slice(0, 3);
+
+    expect(queuedBatchSizes).toEqual([100, 100, 5]);
+  });
+
   it("toggles the local audio track without network calls", async () => {
     const { fetchMock, track } = setupRealtimeTestEnvironment();
 
@@ -183,6 +276,41 @@ describe("VoiceChatShell", () => {
     expect(track.stop).toHaveBeenCalled();
     expect(latestPeerConnection?.closed).toBe(true);
     expect(await screen.findByText("ended")).toBeInTheDocument();
+  });
+
+  it("flushes pending events before marking the conversation as finished", async () => {
+    const { fetchMock } = setupRealtimeTestEnvironment();
+
+    render(<VoiceChatShell user={user} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "시작" }));
+
+    await waitFor(() => {
+      expect(latestDataChannel).not.toBeNull();
+    });
+    latestDataChannel?.emitOpen();
+    await screen.findByText("connected");
+
+    latestDataChannel?.emitMessage({
+      event_id: "event_user_1",
+      item_id: "item_user_1",
+      transcript: "안녕",
+      type: "conversation.item.input_audio_transcription.completed",
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "종료" }));
+
+    await screen.findByText("ended");
+
+    const persistenceCallIndex = findRealtimeEventPersistenceCallIndex(
+      fetchMock,
+      "conversation_123",
+    );
+    const finishCallIndex = findFinishPatchCallIndex(fetchMock, "conversation_123");
+
+    expect(persistenceCallIndex).toBeGreaterThan(-1);
+    expect(finishCallIndex).toBeGreaterThan(-1);
+    expect(persistenceCallIndex).toBeLessThan(finishCallIndex);
   });
 
   it("cleans up microphone tracks when session setup fails", async () => {
@@ -248,6 +376,29 @@ describe("VoiceChatShell", () => {
     expect(track.stop).toHaveBeenCalled();
 
     finishResponse.resolve(createPatchResponse("conversation_123", null, "FINISHED"));
+  });
+
+  it("shows persistence warnings without disconnecting the active session", async () => {
+    const { track } = setupRealtimeTestEnvironment({
+      eventPersistenceResponseStatus: 503,
+    });
+
+    render(<VoiceChatShell user={user} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "시작" }));
+
+    await waitFor(() => {
+      expect(latestDataChannel).not.toBeNull();
+    });
+    latestDataChannel?.emitOpen();
+    await screen.findByText("connected");
+
+    emitPersistenceThresholdEvents();
+
+    expect(await screen.findByText("저장 경고")).toBeInTheDocument();
+    expect(screen.getByText("Realtime event persistence failed.")).toBeInTheDocument();
+    expect(screen.getByText("connected")).toBeInTheDocument();
+    expect(track.stop).not.toHaveBeenCalled();
   });
 
   it("marks a created conversation as finished when SDP setup fails", async () => {
@@ -504,8 +655,41 @@ describe("VoiceChatShell", () => {
         openaiSessionId: "sess_old_late",
       }),
     ).toBe(false);
+    expect(findRealtimeEventPersistenceCallIndex(fetchMock, "conversation_new")).toBe(-1);
   });
 });
+
+function emitPersistenceThresholdEvents(): void {
+  latestDataChannel?.emitMessage({
+    event_id: "event_user_1",
+    item_id: "item_user_1",
+    transcript: "안녕",
+    type: "conversation.item.input_audio_transcription.completed",
+  });
+  latestDataChannel?.emitMessage({
+    event_id: "event_assistant_1",
+    item_id: "item_assistant_1",
+    response_id: "resp_1",
+    transcript: "반가워요.",
+    type: "response.output_audio_transcript.done",
+  });
+
+  for (let index = 2; index < 10; index += 1) {
+    latestDataChannel?.emitMessage({
+      event_id: `event_session_${index}`,
+      type: "session.updated",
+    });
+  }
+}
+
+function emitNumberedPersistenceEvents(count: number, offset: number): void {
+  for (let index = 0; index < count; index += 1) {
+    latestDataChannel?.emitMessage({
+      event_id: `event_batch_${offset + index}`,
+      type: "session.updated",
+    });
+  }
+}
 
 class FakeRTCDataChannel {
   readyState: RTCDataChannelState = "connecting";
@@ -650,6 +834,7 @@ function createGetUserMediaMock(stream: MediaStream) {
 }
 
 function createRealtimeFetchMock(options: RealtimeFetchOptions = {}) {
+  let eventPersistenceResponseUsed = false;
   let failedOpenAiSessionPatchCount = 0;
   let openAiSessionPatchResponseUsed = false;
   let sessionCreateCount = 0;
@@ -691,6 +876,24 @@ function createRealtimeFetchMock(options: RealtimeFetchOptions = {}) {
       }
 
       return new Response("answer-sdp", { status: 200 });
+    }
+
+    if (url.startsWith("/api/conversations/") && url.endsWith("/realtime-events")) {
+      if (options.eventPersistenceResponse && !eventPersistenceResponseUsed) {
+        eventPersistenceResponseUsed = true;
+        return options.eventPersistenceResponse;
+      }
+
+      const status = options.eventPersistenceResponseStatus ?? 200;
+
+      if (status !== 200) {
+        return Response.json(
+          { error: "Realtime event persistence failed." },
+          { status },
+        );
+      }
+
+      return createPersistenceResponse(readConversationIdFromPersistenceUrl(url));
     }
 
     if (url.startsWith("/api/realtime/sessions/")) {
@@ -759,6 +962,14 @@ function createPatchResponse(
   });
 }
 
+function createPersistenceResponse(conversationId: string): Response {
+  return Response.json({
+    conversationId,
+    storedEventCount: 1,
+    storedMessageCount: 1,
+  });
+}
+
 function createDeferred<T>(): Deferred<T> {
   let resolveValue: ((value: T) => void) | null = null;
   let rejectValue: ((reason?: unknown) => void) | null = null;
@@ -806,6 +1017,54 @@ function hasPatchBody(
   });
 }
 
+function findRealtimeEventPersistenceCall(
+  fetchMock: ReturnType<typeof createRealtimeFetchMock>,
+  conversationId: string,
+): FetchMockCall | undefined {
+  return fetchMock.mock.calls.find(
+    ([input]) =>
+      readFetchUrl(input) ===
+      `/api/conversations/${conversationId}/realtime-events`,
+  );
+}
+
+function findRealtimeEventPersistenceCalls(
+  fetchMock: ReturnType<typeof createRealtimeFetchMock>,
+  conversationId: string,
+): readonly FetchMockCall[] {
+  return fetchMock.mock.calls.filter(
+    ([input]) =>
+      readFetchUrl(input) ===
+      `/api/conversations/${conversationId}/realtime-events`,
+  );
+}
+
+function findRealtimeEventPersistenceCallIndex(
+  fetchMock: ReturnType<typeof createRealtimeFetchMock>,
+  conversationId: string,
+): number {
+  return fetchMock.mock.calls.findIndex(
+    ([input]) =>
+      readFetchUrl(input) ===
+      `/api/conversations/${conversationId}/realtime-events`,
+  );
+}
+
+function findFinishPatchCallIndex(
+  fetchMock: ReturnType<typeof createRealtimeFetchMock>,
+  conversationId: string,
+): number {
+  return fetchMock.mock.calls.findIndex(([input, init]) => {
+    const body = readJsonRequestBody(init?.body);
+
+    return (
+      readFetchUrl(input) === `/api/realtime/sessions/${conversationId}` &&
+      isRecord(body) &&
+      body.status === "FINISHED"
+    );
+  });
+}
+
 function readJsonRequestBody(body: BodyInit | null | undefined): unknown {
   if (typeof body !== "string") {
     return null;
@@ -816,6 +1075,14 @@ function readJsonRequestBody(body: BodyInit | null | undefined): unknown {
   } catch {
     return null;
   }
+}
+
+function readEventsFromPersistenceBody(body: unknown): readonly unknown[] {
+  if (!isRecord(body) || !Array.isArray(body.events)) {
+    return [];
+  }
+
+  return body.events;
 }
 
 function readFetchUrl(input: RequestInfo | URL): string {
@@ -832,6 +1099,12 @@ function readFetchUrl(input: RequestInfo | URL): string {
 
 function readConversationIdFromSessionUrl(url: string): string {
   return url.slice("/api/realtime/sessions/".length);
+}
+
+function readConversationIdFromPersistenceUrl(url: string): string {
+  return url
+    .slice("/api/conversations/".length)
+    .replace("/realtime-events", "");
 }
 
 function readOpenAiSessionIdFromBody(body: unknown): string | null {
