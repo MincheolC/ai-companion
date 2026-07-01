@@ -4,8 +4,6 @@ AI Companion은 사용자가 웹에서 AI 음성 에이전트와 실시간으로
 
 이 프로젝트는 Product Engineer(FS) 과제 요구사항을 만족하는 것을 목표로 하되, 단순 데모가 아니라 실제 서비스 운영을 염두에 둔 MVP로 구현합니다. 로컬 실행 가능성, 인증, 대화 기록의 데이터 정합성, 동시 접속 사용자 분리, 비용과 정확도 관찰 가능성을 함께 고려합니다.
 
-> 현재 상태: 기반 의존성, Docker Compose, shadcn 설정, 테스트 설정, Prisma schema/migration/seed, JWT cookie 로그인 화면, `/voice-chat` 보호 라우트와 실제 OpenAI Realtime WebRTC 연결을 추가했습니다. `/voice-chat`는 인증 사용자 기준으로 `Conversation` metadata를 생성/종료하고 live transcript와 usage 후보를 표시하며, Realtime data channel event를 durable 저장합니다. `/conversations`에서 로그인 사용자의 대화 기록 목록과 인라인 transcript를 조회할 수 있습니다. `/realtime-spike`는 인증/DB/저장 없이 raw event를 관찰하는 디버그 화면으로 유지합니다. 최종 실행/검증 문서와 `cloudflared` 기반 2인 동시 음성 테스트 흐름을 정리했습니다.
-
 ## 목표
 
 - 실시간 음성 대화를 할 수 있는 AI 음성 에이전트 서버를 개발합니다.
@@ -94,32 +92,6 @@ npm run tunnel
 - 사용자 B: `demo2@example.com`
 
 각자 `/voice-chat`에서 동시에 `Start`를 누르고 음성 대화를 진행합니다. 종료 후 각 계정의 `/conversations`에서 본인 대화만 보이는지 확인합니다. 같은 브라우저 프로필을 공유하면 JWT cookie도 공유되므로 동시 사용자 분리 검증에는 적합하지 않습니다.
-
-## Realtime Spike Debug
-
-`/realtime-spike`는 인증/DB/저장 없이 OpenAI Realtime WebRTC event를 관찰하는 디버그 화면입니다.
-
-```bash
-npm run dev
-```
-
-브라우저에서 `http://localhost:3000/realtime-spike`에 접속하고 마이크 권한을 허용합니다. 연결 후 "안녕" 버튼을 누르거나 직접 말하면 raw Realtime event, transcript, usage 후보를 화면에서 확인할 수 있습니다. 종료 시 raw event log는 로컬 `tmp/realtime-spike-events/` 아래에 저장됩니다.
-
-## 최종 검증
-
-일반 검증 gate는 다음 script로 실행합니다.
-
-```bash
-npm run verify
-```
-
-Prisma 설정과 generated client는 별도로 확인합니다.
-
-```bash
-npx prisma validate
-npx prisma generate
-git status --short
-```
 
 ## 주요 기술 스택
 
@@ -277,16 +249,6 @@ Realtime WebRTC 이벤트 흐름과 앱 파생 상태 매핑은 [Realtime Lifecy
 - 브라우저 음성 입출력은 WebRTC를 우선 사용합니다. raw WebSocket audio pipeline보다 구현 범위가 작고, media stream과 interruption 처리에 유리합니다.
 - 각 대화 세션은 `conversationId`를 기준으로 관리하고, 개별 Realtime event는 event id로 중복 저장을 방지합니다.
 - 한 커밋은 사람이 이해할 수 있는 단위로 유지하고, 중요한 의사결정은 README/ADR에 남깁니다.
-
-## Realtime spike 결과
-
-2026-07-01 로컬 WebRTC spike에서는 `gpt-realtime-2` 모델로 실제 마이크 발화 2턴과 assistant 응답 2턴을 확인했습니다. raw log는 로컬 `tmp/realtime-spike-events/`에 저장되며 커밋하지 않습니다.
-
-- WebRTC에서는 microphone media track을 peer connection에 붙이면 별도 audio append client event 없이 VAD가 `input_audio_buffer.speech_started`, `input_audio_buffer.speech_stopped`, `input_audio_buffer.committed`를 발생시켰습니다.
-- 사용자 최종 transcript와 input transcription usage는 `conversation.item.input_audio_transcription.completed`에서 확인했습니다.
-- assistant 최종 transcript는 `response.output_audio_transcript.done`과 `response.done.response.output`에서 확인했고, response usage는 `response.done.response.usage`에서 확인했습니다.
-- 사용자가 assistant 출력 중 다시 말하면 `output_audio_buffer.cleared`와 `conversation.item.truncated`가 발생했습니다. 현재 저장 모델은 raw event를 보존하고, 연결 가능한 assistant message를 `INTERRUPTED`로 표시합니다.
-- durable transcript 저장은 단순 문자열 append가 아니라 `event_id`, `item_id`, `response_id`를 기준으로 turn/message를 묶어야 합니다.
 
 ## 구현 계획 / 진행 상태
 

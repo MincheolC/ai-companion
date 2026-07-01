@@ -3,28 +3,28 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { LoginForm } from "./login-form";
 
-const navigationMocks = vi.hoisted(() => ({
-  refresh: vi.fn<() => void>(),
-  replace: vi.fn<(href: string) => void>(),
+const postLoginNavigationMock = vi.hoisted(() => ({
+  navigateToPostLoginPath: vi.fn<(path: string) => void>(),
 }));
 
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({
-    refresh: navigationMocks.refresh,
-    replace: navigationMocks.replace,
-  }),
+vi.mock("./post-login-navigation", () => ({
+  navigateToPostLoginPath: postLoginNavigationMock.navigateToPostLoginPath,
 }));
 
 describe("LoginForm", () => {
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
-    navigationMocks.refresh.mockReset();
-    navigationMocks.replace.mockReset();
+    postLoginNavigationMock.navigateToPostLoginPath.mockReset();
   });
 
   it("shows validation errors for invalid credentials", async () => {
     render(<LoginForm nextPath="/voice-chat" />);
+    const loginForm = screen.getByLabelText("이메일").closest("form");
+
+    expect(loginForm).toHaveAttribute("action", "/api/auth/login");
+    expect(loginForm).toHaveAttribute("method", "post");
+    expect(screen.getByDisplayValue("/voice-chat")).toHaveAttribute("name", "next");
 
     fireEvent.change(screen.getByLabelText("이메일"), {
       target: { value: "invalid-email" },
@@ -57,7 +57,13 @@ describe("LoginForm", () => {
     fireEvent.click(screen.getByRole("button", { name: "로그인" }));
 
     expect(await screen.findByText("이메일 또는 비밀번호를 확인해 주세요.")).toBeInTheDocument();
-    expect(navigationMocks.replace).not.toHaveBeenCalled();
+    expect(postLoginNavigationMock.navigateToPostLoginPath).not.toHaveBeenCalled();
+  });
+
+  it("renders initial login errors from server redirects", () => {
+    render(<LoginForm initialError="입력값을 확인해 주세요." nextPath="/voice-chat" />);
+
+    expect(screen.getByText("입력값을 확인해 주세요.")).toBeInTheDocument();
   });
 
   it("navigates to the safe next path after login", async () => {
@@ -82,8 +88,9 @@ describe("LoginForm", () => {
     fireEvent.click(screen.getByRole("button", { name: "로그인" }));
 
     await waitFor(() => {
-      expect(navigationMocks.replace).toHaveBeenCalledWith("/voice-chat");
+      expect(postLoginNavigationMock.navigateToPostLoginPath).toHaveBeenCalledWith(
+        "/voice-chat",
+      );
     });
-    expect(navigationMocks.refresh).toHaveBeenCalled();
   });
 });

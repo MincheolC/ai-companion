@@ -2,7 +2,6 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { AlertCircle, LoaderCircle, LogIn } from "lucide-react";
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 
@@ -18,7 +17,10 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 
+import { navigateToPostLoginPath } from "./post-login-navigation";
+
 type LoginFormProps = Readonly<{
+  initialError?: string | null;
   nextPath: string;
 }>;
 
@@ -28,9 +30,8 @@ const LOGIN_ERROR_MESSAGES = {
   "Login payload is invalid.": "입력값을 확인해 주세요.",
 } as const;
 
-export function LoginForm({ nextPath }: LoginFormProps) {
-  const router = useRouter();
-  const [loginError, setLoginError] = useState<string | null>(null);
+export function LoginForm({ initialError = null, nextPath }: LoginFormProps) {
+  const [loginError, setLoginError] = useState<string | null>(initialError);
   const {
     register,
     handleSubmit,
@@ -68,8 +69,7 @@ export function LoginForm({ nextPath }: LoginFormProps) {
       return;
     }
 
-    router.replace(nextPath);
-    router.refresh();
+    navigateToPostLoginPath(nextPath);
   }
 
   return (
@@ -79,7 +79,15 @@ export function LoginForm({ nextPath }: LoginFormProps) {
         <CardDescription>AI Companion 세션을 시작합니다.</CardDescription>
       </CardHeader>
       <CardContent>
-        <form className="space-y-4" noValidate onSubmit={handleSubmit(onSubmit)}>
+        <form
+          action="/api/auth/login"
+          className="space-y-4"
+          method="post"
+          noValidate
+          onSubmit={handleSubmit(onSubmit)}
+        >
+          <input name="next" type="hidden" value={nextPath} />
+
           {loginError ? (
             <Alert variant="destructive">
               <AlertCircle aria-hidden="true" />

@@ -13,13 +13,21 @@ export const metadata: Metadata = {
 
 type LoginPageProps = Readonly<{
   searchParams: Promise<{
+    error?: string | string[] | undefined;
     next?: string | string[] | undefined;
   }>;
 }>;
 
+const LOGIN_ERROR_MESSAGES = {
+  "auth-config": "인증 설정을 확인해 주세요.",
+  "invalid-credentials": "이메일 또는 비밀번호를 확인해 주세요.",
+  "invalid-payload": "입력값을 확인해 주세요.",
+} as const;
+
 export default async function LoginPage({ searchParams }: LoginPageProps): Promise<ReactElement> {
   const params = await searchParams;
   const nextPath = getSafePostLoginPath(params.next);
+  const loginErrorMessage = getLoginErrorMessage(params.error);
   const user = await getCurrentUser();
 
   if (user) {
@@ -43,8 +51,18 @@ export default async function LoginPage({ searchParams }: LoginPageProps): Promi
             </p>
           </div>
         </section>
-        <LoginForm nextPath={nextPath} />
+        <LoginForm initialError={loginErrorMessage} nextPath={nextPath} />
       </div>
     </main>
   );
+}
+
+function getLoginErrorMessage(value: string | readonly string[] | null | undefined): string | null {
+  const errorCode = Array.isArray(value) ? value[0] : value;
+
+  if (!errorCode) {
+    return null;
+  }
+
+  return LOGIN_ERROR_MESSAGES[errorCode as keyof typeof LOGIN_ERROR_MESSAGES] ?? null;
 }
