@@ -4,7 +4,7 @@ AI Companion은 사용자가 웹에서 AI 음성 에이전트와 실시간으로
 
 이 프로젝트는 Product Engineer(FS) 과제 요구사항을 만족하는 것을 목표로 하되, 단순 데모가 아니라 실제 서비스 운영을 염두에 둔 MVP로 구현합니다. 로컬 실행 가능성, 인증, 대화 기록의 데이터 정합성, 동시 접속 사용자 분리, 비용과 정확도 관찰 가능성을 함께 고려합니다.
 
-> 현재 상태: 기반 의존성, Docker Compose, shadcn 설정, 테스트 설정, Prisma schema/migration/seed, JWT cookie 로그인 화면, `/voice-chat` 보호 라우트, OpenAI Realtime WebRTC spike는 추가했습니다. `/realtime-spike`에서 인증/DB/저장 없이 실제 마이크와 "안녕" 텍스트 이벤트로 Realtime 이벤트 흐름을 확인할 수 있습니다. voice chat UI shell, durable conversation 저장은 다음 단계에서 구현합니다.
+> 현재 상태: 기반 의존성, Docker Compose, shadcn 설정, 테스트 설정, Prisma schema/migration/seed, JWT cookie 로그인 화면, `/voice-chat` 보호 라우트와 local mock voice chat UI shell, OpenAI Realtime WebRTC spike는 추가했습니다. `/realtime-spike`에서 인증/DB/저장 없이 실제 마이크와 "안녕" 텍스트 이벤트로 Realtime 이벤트 흐름을 확인할 수 있습니다. `/voice-chat`의 실제 Realtime 연결과 durable conversation 저장은 다음 단계에서 구현합니다.
 
 ## 목표
 
@@ -129,7 +129,7 @@ Realtime WebRTC 이벤트 흐름과 앱 파생 상태 매핑은 [Realtime Lifecy
 4. [x] spike 결과를 README/ADR에 반영합니다.
 5. [x] Prisma schema, migration, seed user를 추가합니다.
 6. [x] JWT cookie 로그인 화면과 보호 라우트를 구현합니다.
-7. [ ] ChatGPT realtime voice 채팅 UX를 참고해 voice chat UI shell을 구현합니다.
+7. [x] ChatGPT realtime voice 채팅 UX를 참고해 voice chat UI shell을 구현합니다.
 8. [ ] Realtime session API와 WebRTC client flow를 본 구현합니다.
 9. [ ] transcript 저장과 대화 기록 조회를 구현합니다.
 10. [ ] 집중 테스트와 최종 README 정리를 진행합니다.
