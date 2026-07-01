@@ -160,7 +160,7 @@ Realtime voice session은 대화가 길어질수록 이후 turn의 입력 contex
 3. [x] OpenAI Realtime WebRTC를 최소 구현해 "안녕" 대화를 테스트합니다.
 4. [x] spike 결과를 README/ADR에 반영합니다.
 5. [x] Prisma schema, migration, seed user를 추가합니다.
-6. [ ] JWT cookie 로그인 화면과 보호 라우트를 구현합니다.
+6. [x] JWT cookie 로그인 화면과 보호 라우트를 구현합니다.
 7. [ ] voice chat UI shell을 구현합니다.
 8. [ ] Realtime session API와 WebRTC client flow를 본 구현합니다.
 9. [ ] transcript 저장과 대화 기록 조회를 구현합니다.
