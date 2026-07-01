@@ -52,6 +52,7 @@ describe("VoiceChatShell", () => {
 
     expect(screen.getByRole("heading", { name: "대기 중" })).toBeInTheDocument();
     expect(screen.getByLabelText("마이크")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "음소거" })).not.toBeInTheDocument();
     expect(screen.getByText("아직 대화가 없습니다.")).toBeInTheDocument();
   });
 
@@ -302,34 +303,6 @@ describe("VoiceChatShell", () => {
       .slice(0, 3);
 
     expect(queuedBatchSizes).toEqual([100, 100, 5]);
-  });
-
-  it("toggles the local audio track without network calls", async () => {
-    const { fetchMock, track } = setupRealtimeTestEnvironment();
-
-    render(<VoiceChatShell />);
-
-    fireEvent.click(screen.getByRole("button", { name: "시작" }));
-
-    await waitFor(() => {
-      expect(latestDataChannel).not.toBeNull();
-    });
-    latestDataChannel?.emitOpen();
-    await screen.findByRole("heading", { name: "듣는 중" });
-
-    const fetchCallCount = fetchMock.mock.calls.length;
-
-    fireEvent.click(screen.getByRole("button", { name: "음소거" }));
-
-    expect(track.enabled).toBe(false);
-    expect(screen.getByRole("heading", { name: "음소거" })).toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledTimes(fetchCallCount);
-
-    fireEvent.click(screen.getByRole("button", { name: "음소거 해제" }));
-
-    expect(track.enabled).toBe(true);
-    expect(screen.getByRole("heading", { name: "듣는 중" })).toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledTimes(fetchCallCount);
   });
 
   it("ends the session and marks the conversation as finished", async () => {

@@ -4,7 +4,7 @@ AI Companion은 사용자가 웹에서 AI 음성 에이전트와 실시간으로
 
 이 프로젝트는 Product Engineer(FS) 과제 요구사항을 만족하는 것을 목표로 하되, 단순 데모가 아니라 실제 서비스 운영을 염두에 둔 MVP로 구현합니다. 로컬 실행 가능성, 인증, 대화 기록의 데이터 정합성, 동시 접속 사용자 분리, 비용과 정확도 관찰 가능성을 함께 고려합니다.
 
-> 현재 상태: 기반 의존성, Docker Compose, shadcn 설정, 테스트 설정, Prisma schema/migration/seed, JWT cookie 로그인 화면, `/voice-chat` 보호 라우트와 실제 OpenAI Realtime WebRTC 연결을 추가했습니다. `/voice-chat`는 인증 사용자 기준으로 `Conversation` metadata를 생성/종료하고 live transcript와 usage 후보를 표시하며, Realtime data channel event를 durable 저장합니다. `/conversations`에서 로그인 사용자의 대화 기록 목록과 상세 transcript를 조회할 수 있습니다. `/realtime-spike`는 인증/DB/저장 없이 raw event를 관찰하는 디버그 화면으로 유지합니다. 최종 실행/검증 문서와 `cloudflared` 기반 2인 동시 음성 테스트 흐름을 정리했습니다.
+> 현재 상태: 기반 의존성, Docker Compose, shadcn 설정, 테스트 설정, Prisma schema/migration/seed, JWT cookie 로그인 화면, `/voice-chat` 보호 라우트와 실제 OpenAI Realtime WebRTC 연결을 추가했습니다. `/voice-chat`는 인증 사용자 기준으로 `Conversation` metadata를 생성/종료하고 live transcript와 usage 후보를 표시하며, Realtime data channel event를 durable 저장합니다. `/conversations`에서 로그인 사용자의 대화 기록 목록과 인라인 transcript를 조회할 수 있습니다. `/realtime-spike`는 인증/DB/저장 없이 raw event를 관찰하는 디버그 화면으로 유지합니다. 최종 실행/검증 문서와 `cloudflared` 기반 2인 동시 음성 테스트 흐름을 정리했습니다.
 
 ## 목표
 
@@ -66,10 +66,9 @@ npm run dev
 ## Realtime Voice Smoke
 
 1. `http://localhost:3000`에서 seed 계정으로 로그인합니다.
-2. `/voice-chat`에서 `Start`를 누르고 브라우저 마이크 권한을 허용합니다.
+2. `/voice-chat`에서 `시작`를 누르고 브라우저 마이크 권한을 허용합니다.
 3. 실제로 말해 assistant audio가 재생되는지 확인합니다.
-4. `Mute`/`Unmute`가 local audio track만 토글하는지 확인합니다.
-5. `End`를 누른 뒤 `/conversations`에서 대화 목록과 상세 transcript를 확인합니다.
+4. `종료`를 누른 뒤 `/conversations`에서 대화 목록과 인라인 transcript를 확인합니다.
 
 로그인 후 `/voice-chat`에서 시작 버튼을 누르면 브라우저가 마이크 권한을 요청하고, 서버가 인증 사용자 기준 `POST /api/realtime/sessions`로 Realtime credential과 로컬 `conversationId`를 생성합니다. data channel event는 `POST /api/conversations/[conversationId]/realtime-events`로 batch 저장하고, 종료 버튼은 pending event를 flush한 뒤 `PATCH /api/realtime/sessions/[conversationId]`로 conversation을 `FINISHED`로 표시합니다.
 
@@ -151,7 +150,7 @@ flowchart LR
     SessionAPI["POST /api/realtime/sessions<br/>ephemeral credential"]
     PatchAPI["PATCH /api/realtime/sessions/:conversationId<br/>session metadata / finish"]
     EventAPI["POST /api/conversations/:conversationId/realtime-events<br/>persistence batch"]
-    History["/conversations<br/>history list / detail"]
+    History["/conversations<br/>history list + transcript"]
   end
 
   subgraph Persistence["Persistence"]
@@ -235,7 +234,7 @@ sequenceDiagram
 
 현재 `/voice-chat`는 인증 사용자만 사용할 수 있는 본 구현 화면입니다. `POST /api/realtime/sessions`가 서버에서 OpenAI ephemeral credential을 만들고 로컬 `Conversation(ACTIVE)`를 생성한 뒤 브라우저가 그 credential로 `/v1/realtime/calls` WebRTC SDP exchange를 수행합니다. `session.created` event에서 OpenAI session id가 확인되면 `PATCH /api/realtime/sessions/[conversationId]`로 metadata를 보강합니다. data channel event는 짧게 buffer한 뒤 `POST /api/conversations/[conversationId]/realtime-events`로 저장하고, 종료 시 pending event flush 후 `FINISHED` 상태를 저장합니다.
 
-대화 기록은 `/conversations`와 `/conversations/[conversationId]`에서 조회합니다. 목록과 상세 화면은 server component에서 인증 사용자 기준으로 DB를 직접 조회하며, owner가 아닌 conversation은 노출하지 않습니다.
+대화 기록은 `/conversations`에서 조회합니다. 화면은 server component에서 인증 사용자 기준으로 DB를 직접 조회하고, 메시지가 있는 conversation만 목록에 노출하며, 각 카드의 인라인 transcript 어코디언으로 시간순 메시지를 확인합니다.
 
 `/realtime-spike`는 이 목표 구조의 디버그 전단계로 유지합니다. `POST /api/realtime/client-secret`로 ephemeral credential만 발급하고, 인증 사용자/DB conversation/persistence 없이 Realtime 이벤트 형태와 저장 경계를 관찰합니다.
 
@@ -254,7 +253,7 @@ Realtime WebRTC 이벤트 흐름과 앱 파생 상태 매핑은 [Realtime Lifecy
 - 사용자 발화 중, AI 발화 중, 연결 중, 대기, 오류 상태를 표현하는 turn indicator
 - Realtime data channel event 기반 실시간 transcript 표시
 - 사용자/AI 최종 transcript 저장
-- 로그인한 사용자의 대화 기록 목록과 상세 조회
+- 로그인한 사용자의 대화 기록 목록과 인라인 transcript 조회
 - Docker Compose 기반 로컬 PostgreSQL 실행
 - event reconciliation, idempotent 저장, 인증/데이터 경계에 대한 집중 테스트
 

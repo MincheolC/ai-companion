@@ -22,7 +22,6 @@ export type VoiceConnectionStatus =
   | "requesting_session"
   | "connecting"
   | "connected"
-  | "muted"
   | "disconnecting"
   | "ended"
   | "error";
@@ -61,13 +60,11 @@ type UseRealtimeVoiceSessionResult = Readonly<{
   activeAudioInputDeviceLabel: string | null;
   audioInputDevices: readonly AudioInputDevice[];
   canEnd: boolean;
-  canMute: boolean;
   canStart: boolean;
   conversationId: string | null;
   end: () => Promise<void>;
   errorMessage: string | null;
   expiresAt: number | null;
-  isMuted: boolean;
   model: string | null;
   micDiagnostics: VoiceMicDiagnostics;
   openaiSessionId: string | null;
@@ -79,7 +76,6 @@ type UseRealtimeVoiceSessionResult = Readonly<{
   start: () => Promise<void>;
   status: VoiceConnectionStatus;
   summary: RealtimeEventSummary;
-  toggleMute: () => void;
 }>;
 
 const OPENAI_REALTIME_CALLS_URL = "https://api.openai.com/v1/realtime/calls";
@@ -582,21 +578,6 @@ export function useRealtimeVoiceSession(): UseRealtimeVoiceSessionResult {
     selectedAudioInputDeviceId,
   ]);
 
-  const toggleMute = useCallback((): void => {
-    const audioTracks = localStreamRef.current?.getAudioTracks() ?? [];
-
-    if (audioTracks.length === 0) {
-      setErrorMessage("활성 마이크 트랙이 없습니다.");
-      return;
-    }
-
-    const shouldEnable = audioTracks.every((track) => !track.enabled);
-    audioTracks.forEach((track) => {
-      track.enabled = shouldEnable;
-    });
-    setStatus(shouldEnable ? "connected" : "muted");
-  }, []);
-
   const end = useCallback(async (): Promise<void> => {
     const currentConversationId = conversationIdRef.current;
 
@@ -648,25 +629,21 @@ export function useRealtimeVoiceSession(): UseRealtimeVoiceSessionResult {
   }, [refreshAudioInputDevices]);
 
   const canStart = status === "idle" || status === "ended" || status === "error";
-  const canMute = status === "connected" || status === "muted";
   const canEnd =
     status === "requesting_microphone" ||
     status === "requesting_session" ||
     status === "connecting" ||
-    status === "connected" ||
-    status === "muted";
+    status === "connected";
 
   return {
     activeAudioInputDeviceLabel,
     audioInputDevices,
     canEnd,
-    canMute,
     canStart,
     conversationId,
     end,
     errorMessage,
     expiresAt,
-    isMuted: status === "muted",
     model,
     micDiagnostics,
     openaiSessionId,
@@ -678,7 +655,6 @@ export function useRealtimeVoiceSession(): UseRealtimeVoiceSessionResult {
     start,
     status,
     summary,
-    toggleMute,
   };
 
   async function refreshAudioInputDevicesWithoutResult(): Promise<void> {

@@ -5,7 +5,6 @@ import {
   AudioLines,
   Loader2,
   Mic,
-  MicOff,
   PhoneOff,
   Play,
   RefreshCw,
@@ -59,11 +58,6 @@ const STATUS_META = {
     description: "말하면 AI가 응답합니다.",
     code: "connected",
   },
-  muted: {
-    label: "음소거",
-    description: "마이크가 꺼져 있습니다.",
-    code: "muted",
-  },
   disconnecting: {
     label: "종료 중",
     description: "대화를 정리하고 있습니다.",
@@ -101,11 +95,9 @@ export function VoiceChatShell() {
     activeAudioInputDeviceLabel,
     audioInputDevices,
     canEnd,
-    canMute,
     canStart,
     end,
     errorMessage,
-    isMuted,
     micDiagnostics,
     persistenceError,
     refreshAudioInputDevices,
@@ -115,7 +107,6 @@ export function VoiceChatShell() {
     start,
     status,
     summary,
-    toggleMute,
   } = useRealtimeVoiceSession();
   const statusMeta = STATUS_META[status];
   const hasTranscript = Boolean(
@@ -169,7 +160,7 @@ export function VoiceChatShell() {
             </Alert>
           ) : null}
 
-          <div className="grid w-full max-w-md grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="grid w-full max-w-md grid-cols-1 gap-3 sm:grid-cols-2">
             <Button
               className="w-full"
               disabled={!canStart}
@@ -186,17 +177,6 @@ export function VoiceChatShell() {
                 <Play aria-hidden="true" />
               )}
               시작
-            </Button>
-            <Button
-              className="w-full"
-              disabled={!canMute}
-              onClick={toggleMute}
-              size="lg"
-              type="button"
-              variant="outline"
-            >
-              {isMuted ? <Mic aria-hidden="true" /> : <MicOff aria-hidden="true" />}
-              {isMuted ? "음소거 해제" : "음소거"}
             </Button>
             <Button
               className="w-full"
@@ -303,7 +283,6 @@ function VoiceStateIndicator({ status }: Readonly<{ status: VoiceConnectionStatu
     status === "requesting_session" ||
     status === "connecting" ||
     status === "disconnecting";
-  const isMuted = status === "muted";
   const isError = status === "error";
 
   return (
@@ -312,16 +291,13 @@ function VoiceStateIndicator({ status }: Readonly<{ status: VoiceConnectionStatu
         "flex size-36 items-center justify-center rounded-full border bg-background transition-colors",
         isConnected && "border-foreground",
         isConnecting && "border-primary/50 text-primary",
-        isMuted && "border-destructive/50 text-destructive",
         status === "idle" && "border-border text-muted-foreground",
         status === "ended" && "border-border bg-muted text-muted-foreground",
         isError && "border-destructive text-destructive",
       )}
     >
       <div className="grid gap-3 text-center">
-        {isMuted ? (
-          <MicOff className="mx-auto size-8" aria-hidden="true" />
-        ) : isConnecting ? (
+        {isConnecting ? (
           <Loader2 className="mx-auto size-8 animate-spin" aria-hidden="true" />
         ) : (
           <AudioLines className="mx-auto size-8" aria-hidden="true" />

@@ -31,7 +31,7 @@ update_when:
 | AI 음성 에이전트 | AI voice agent | 사용자와 음성으로 대화하고 응답 음성을 생성하는 AI 상대입니다. | README, UI, API | 음성 에이전트, AI 에이전트 | 단순 STT/TTS 봇 | README, ADR 0001 |
 | 실시간 음성 대화 | realtime voice conversation | 사용자의 마이크 입력과 AI의 음성 응답이 낮은 지연으로 이어지는 대화 경험입니다. | README, UI, 문서 | 음성 대화 | 파일 전사, 녹음 업로드 | README, ADR 0001 |
 | 대화 세션 | conversation session | 우리 DB의 `conversationId`를 기준으로 관리하는 하나의 사용자-AI 1:1 음성 대화입니다. | DB, API, UI, 문서 | 음성 대화, conversation | OpenAI session과 혼용 | README, ADR 0001 |
-| 대화 기록 | conversation history | 인증된 사용자가 `/conversations`에서 과거에 진행한 대화 세션 목록과 상세 transcript를 다시 조회하는 기록입니다. | README, UI, API | AI 대화 기록, 히스토리 | 로그만으로 축소 표현 | README |
+| 대화 기록 | conversation history | 인증된 사용자가 `/conversations`에서 과거에 진행한 대화 세션 목록과 인라인 transcript를 다시 조회하는 기록입니다. | README, UI, API | AI 대화 기록, 히스토리 | 로그만으로 축소 표현 | README |
 | 동시 음성 테스트 | concurrent voice test | 서로 다른 인증 세션을 가진 2명이 동시에 `/voice-chat`에서 독립적인 1:1 음성 대화를 검증하는 수동 테스트입니다. | README, QA | 2명 동시 테스트 | 같은 브라우저 프로필 테스트 | README |
 | 발화 차례 | turn | 현재 사용자가 말하는 중인지, AI가 말하는 중인지, 또는 대기 중인지를 나타내는 대화 상태입니다. | UI, 상태 모델 | turn, 발화 상태 | 턴 소유권 | README |
 | transcript | transcript | 음성 입력이나 AI 음성 응답을 텍스트로 표현한 내용입니다. | UI, DB, API | 전사 텍스트, 대화 텍스트 | 번역문 | README, ADR 0001 |
@@ -70,8 +70,7 @@ update_when:
 | 음성 채팅 화면 | voice chat screen | 사용자가 AI 음성 에이전트와 대화하고 turn indicator와 transcript를 확인하는 화면입니다. | UI, README | 채팅 화면 | 랜딩 페이지 | README |
 | turn indicator | turn indicator | 사용자 발화 중, AI 발화 중, 연결 중, 대기, 오류 상태를 시각적으로 보여주는 UI입니다. | UI | 발화 차례 표시 | 상태 배지만으로 축소 | README |
 | 대화 로그 | conversation log | 현재 대화 세션의 사용자/AI transcript를 시간 순서대로 보여주는 UI 영역입니다. | UI | transcript list | 서버 로그 | README |
-| 대화 기록 목록 | conversation history list | 로그인한 사용자가 이전 대화 세션들을 확인하는 목록 화면입니다. | UI | 히스토리 목록 | 전체 사용자 기록 | README |
-| 대화 기록 상세 | conversation detail | 특정 대화 세션의 transcript와 메타데이터를 확인하는 화면입니다. | UI | 상세 화면 | raw event viewer | README |
+| 대화 기록 목록 | conversation history list | 로그인한 사용자가 이전 대화 세션들을 확인하고 각 세션의 transcript를 인라인 어코디언으로 펼쳐보는 목록 화면입니다. | UI | 히스토리 목록 | 전체 사용자 기록 | README |
 
 ## 기술 용어
 

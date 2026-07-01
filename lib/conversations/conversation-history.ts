@@ -5,33 +5,18 @@ export type ConversationHistoryListItem = Readonly<{
   finishedAtLabel: string;
   id: string;
   messageCount: number;
-  preview: string | null;
+  messages: readonly ConversationHistoryListMessage[];
   startedAtIso: string;
   startedAtLabel: string;
   status: string;
 }>;
 
-export type ConversationHistoryMessage = Readonly<{
-  completedAtIso: string | null;
-  completedAtLabel: string;
+export type ConversationHistoryListMessage = Readonly<{
   content: string;
   id: string;
-  metadataText: string;
+  occurredAtIso: string;
+  occurredAtLabel: string;
   role: string;
-  status: string;
-  usageText: string;
-}>;
-
-export type ConversationHistoryDetail = Readonly<{
-  finishedAtIso: string | null;
-  finishedAtLabel: string;
-  id: string;
-  messageCount: number;
-  messages: readonly ConversationHistoryMessage[];
-  openaiSessionId: string | null;
-  startedAtIso: string;
-  startedAtLabel: string;
-  status: string;
 }>;
 
 const CONVERSATION_LIST_LIMIT = 50;
@@ -46,6 +31,9 @@ export async function listConversationHistoryForUser(
 ): Promise<readonly ConversationHistoryListItem[]> {
   const conversations = await prisma.conversation.findMany({
     where: {
+      messages: {
+        some: {},
+      },
       userId,
     },
     orderBy: {
@@ -62,12 +50,15 @@ export async function listConversationHistoryForUser(
       id: true,
       messages: {
         orderBy: {
-          createdAt: "desc",
+          createdAt: "asc",
         },
         select: {
+          completedAt: true,
           content: true,
+          createdAt: true,
+          id: true,
+          role: true,
         },
-        take: 1,
       },
       startedAt: true,
       status: true,
@@ -79,74 +70,21 @@ export async function listConversationHistoryForUser(
     finishedAtLabel: formatDateTimeOrDash(conversation.finishedAt),
     id: conversation.id,
     messageCount: conversation._count.messages,
-    preview: conversation.messages[0]?.content ?? null,
+    messages: conversation.messages.map((message) => {
+      const occurredAt = message.completedAt ?? message.createdAt;
+
+      return {
+        content: message.content,
+        id: message.id,
+        occurredAtIso: occurredAt.toISOString(),
+        occurredAtLabel: formatDateTime(occurredAt),
+        role: message.role,
+      };
+    }),
     startedAtIso: conversation.startedAt.toISOString(),
     startedAtLabel: formatDateTime(conversation.startedAt),
     status: conversation.status,
   }));
-}
-
-export async function getConversationHistoryDetailForUser(
-  userId: string,
-  conversationId: string,
-): Promise<ConversationHistoryDetail | null> {
-  const conversation = await prisma.conversation.findFirst({
-    where: {
-      id: conversationId,
-      userId,
-    },
-    select: {
-      _count: {
-        select: {
-          messages: true,
-        },
-      },
-      finishedAt: true,
-      id: true,
-      messages: {
-        orderBy: {
-          createdAt: "asc",
-        },
-        select: {
-          completedAt: true,
-          content: true,
-          id: true,
-          metadata: true,
-          role: true,
-          status: true,
-          usage: true,
-        },
-      },
-      openaiSessionId: true,
-      startedAt: true,
-      status: true,
-    },
-  });
-
-  if (!conversation) {
-    return null;
-  }
-
-  return {
-    finishedAtIso: toIsoStringOrNull(conversation.finishedAt),
-    finishedAtLabel: formatDateTimeOrDash(conversation.finishedAt),
-    id: conversation.id,
-    messageCount: conversation._count.messages,
-    messages: conversation.messages.map((message) => ({
-      completedAtIso: toIsoStringOrNull(message.completedAt),
-      completedAtLabel: formatDateTimeOrDash(message.completedAt),
-      content: message.content,
-      id: message.id,
-      metadataText: formatJsonCandidate(message.metadata),
-      role: message.role,
-      status: message.status,
-      usageText: formatJsonCandidate(message.usage),
-    })),
-    openaiSessionId: conversation.openaiSessionId,
-    startedAtIso: conversation.startedAt.toISOString(),
-    startedAtLabel: formatDateTime(conversation.startedAt),
-    status: conversation.status,
-  };
 }
 
 function toIsoStringOrNull(value: Date | null): string | null {
@@ -159,16 +97,4 @@ function formatDateTimeOrDash(value: Date | null): string {
 
 function formatDateTime(value: Date): string {
   return dateTimeFormatter.format(value);
-}
-
-function formatJsonCandidate(value: unknown): string {
-  if (value === null) {
-    return "-";
-  }
-
-  try {
-    return JSON.stringify(value, null, 2);
-  } catch {
-    return "[unserializable]";
-  }
 }
