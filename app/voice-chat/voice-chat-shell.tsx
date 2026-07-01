@@ -352,6 +352,7 @@ function MicrophoneSelector({
           className="h-9 min-w-0 flex-1 rounded-lg border border-input bg-background px-3 text-sm outline-none transition-colors focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50"
           disabled={disabled}
           id="voice-chat-audio-input"
+          suppressHydrationWarning
           value={selectedDeviceId}
           onChange={(event) => onSelectDevice(event.currentTarget.value)}
         >

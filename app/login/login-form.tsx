@@ -85,6 +85,7 @@ export function LoginForm({ initialError = null, nextPath }: LoginFormProps) {
           method="post"
           noValidate
           onSubmit={handleSubmit(onSubmit)}
+          suppressHydrationWarning
         >
           <input name="next" type="hidden" value={nextPath} />
 
@@ -105,6 +106,7 @@ export function LoginForm({ initialError = null, nextPath }: LoginFormProps) {
               type="email"
               autoComplete="email"
               aria-invalid={Boolean(errors.email)}
+              suppressHydrationWarning
               {...register("email")}
             />
             {errors.email?.message ? (
@@ -121,6 +123,7 @@ export function LoginForm({ initialError = null, nextPath }: LoginFormProps) {
               type="password"
               autoComplete="current-password"
               aria-invalid={Boolean(errors.password)}
+              suppressHydrationWarning
               {...register("password")}
             />
             {errors.password?.message ? (
