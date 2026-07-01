@@ -4,7 +4,7 @@ AI Companion은 사용자가 웹에서 AI 음성 에이전트와 실시간으로
 
 이 프로젝트는 Product Engineer(FS) 과제 요구사항을 만족하는 것을 목표로 하되, 단순 데모가 아니라 실제 서비스 운영을 염두에 둔 MVP로 구현합니다. 로컬 실행 가능성, 인증, 대화 기록의 데이터 정합성, 동시 접속 사용자 분리, 비용과 정확도 관찰 가능성을 함께 고려합니다.
 
-## 목표
+## 1. 목표
 
 - 실시간 음성 대화를 할 수 있는 AI 음성 에이전트 서버를 개발합니다.
 - 사용자는 웹에 접속해서 AI 음성 에이전트와 대화할 수 있습니다.
@@ -13,7 +13,9 @@ AI Companion은 사용자가 웹에서 AI 음성 에이전트와 실시간으로
 - 사용자는 인증을 통해 웹에서 자신의 AI 대화 기록을 확인할 수 있습니다.
 - AI 음성 에이전트 서버는 여러 명의 동시 접속 사용자와 각각 독립적인 1:1 대화를 처리할 수 있습니다.
 
-## Prerequisites
+## 2. 로컬 실행 방법
+
+### Prerequisites
 
 - Node.js와 npm
 - Docker와 Docker Compose
@@ -21,7 +23,7 @@ AI Companion은 사용자가 웹에서 AI 음성 에이전트와 실시간으로
 - `cloudflared`: 2명 동시 음성 테스트 또는 외부 기기 HTTPS 접속용
 - `openssl`: 로컬 `AUTH_SECRET` 생성용
 
-## Quick Start
+### Quick Start
 
 의존성을 설치하고 로컬 env 파일을 준비합니다.
 
@@ -61,7 +63,7 @@ npm run dev
 - `demo1@example.com` / `password1234`
 - `demo2@example.com` / `password1234`
 
-## Realtime Voice Smoke
+### Realtime Voice Smoke
 
 1. `http://localhost:3000`에서 seed 계정으로 로그인합니다.
 2. `/voice-chat`에서 `시작`를 누르고 브라우저 마이크 권한을 허용합니다.
@@ -70,7 +72,7 @@ npm run dev
 
 로그인 후 `/voice-chat`에서 시작 버튼을 누르면 브라우저가 마이크 권한을 요청하고, 서버가 인증 사용자 기준 `POST /api/realtime/sessions`로 Realtime credential과 로컬 `conversationId`를 생성합니다. data channel event는 `POST /api/conversations/[conversationId]/realtime-events`로 batch 저장하고, 종료 버튼은 pending event를 flush한 뒤 `PATCH /api/realtime/sessions/[conversationId]`로 conversation을 `FINISHED`로 표시합니다.
 
-## 2명 동시 음성 테스트
+### 2명 동시 음성 테스트
 
 동일 네트워크 밖의 기기나 다른 사용자가 함께 테스트해야 하면 `cloudflared` quick tunnel로 로컬 개발 서버를 임시 HTTPS URL에 연결합니다. tunnel은 수동 테스트 편의 기능이며 운영 배포가 아닙니다.
 
@@ -93,7 +95,7 @@ npm run tunnel
 
 각자 `/voice-chat`에서 동시에 `Start`를 누르고 음성 대화를 진행합니다. 종료 후 각 계정의 `/conversations`에서 본인 대화만 보이는지 확인합니다. 같은 브라우저 프로필을 공유하면 JWT cookie도 공유되므로 동시 사용자 분리 검증에는 적합하지 않습니다.
 
-## 주요 기술 스택
+## 3. 주요 기술 스택
 
 - 애플리케이션: Next.js 16, React 19, TypeScript
 - UI: shadcn/ui, Tailwind CSS, lucide-react
@@ -103,7 +105,7 @@ npm run tunnel
 - 검증: zod
 - 테스트: Vitest, Testing Library
 
-## 시스템 아키텍처
+## 4. 시스템 아키텍처
 
 ```mermaid
 flowchart LR
@@ -198,7 +200,7 @@ sequenceDiagram
   Browser->>Next: server component DB 조회
 ```
 
-## 구조 요약
+## 5. 구조 요약
 
 최종 MVP 구조에서 브라우저는 사용자의 마이크 오디오를 캡처하고, Next.js 서버가 발급한 짧은 수명의 Realtime credential로 OpenAI Realtime API에 WebRTC 연결을 맺습니다. Next.js 서버는 OpenAI API key를 브라우저에 노출하지 않고, 인증된 사용자 기준으로 로컬 대화 레코드를 만들고 최종 transcript와 필요한 이벤트를 저장합니다.
 
@@ -213,7 +215,9 @@ sequenceDiagram
 상세 의사결정은 [ADR 0001](docs/adr/0001-realtime-voice-agent-architecture.md)에 기록합니다.
 Realtime WebRTC 이벤트 흐름과 앱 파생 상태 매핑은 [Realtime Lifecycle Notes](docs/realtime/realtime-lifecycle.md)에 정리합니다.
 
-## 구현 범위
+## 6. 구현 범위 및 미구현 사항
+
+### 구현 범위
 
 초기 MVP에서 구현할 범위입니다.
 
@@ -227,7 +231,7 @@ Realtime WebRTC 이벤트 흐름과 앱 파생 상태 매핑은 [Realtime Lifecy
 - Docker Compose 기반 로컬 PostgreSQL 실행
 - event reconciliation, idempotent 저장, 인증/데이터 경계에 대한 집중 테스트
 
-## 미구현 사항
+### 미구현 사항
 
 초기 MVP에서 의도적으로 제외하는 범위입니다.
 
@@ -239,7 +243,7 @@ Realtime WebRTC 이벤트 흐름과 앱 파생 상태 매핑은 [Realtime Lifecy
 - 운영 배포 자동화
 - 정식 음성 정확도 benchmark suite
 
-## 설계/구현 중 중점 둔 포인트
+## 7. 설계/구현 중 중점 둔 포인트
 
 - OpenAI API key는 서버에서만 사용하고, 브라우저에는 짧은 수명의 Realtime credential만 전달합니다.
 - delta event는 UI 반응성을 위해 사용하고, DB에는 final/done event 중심으로 저장합니다.
@@ -248,7 +252,7 @@ Realtime WebRTC 이벤트 흐름과 앱 파생 상태 매핑은 [Realtime Lifecy
 - 각 대화 세션은 `conversationId`를 기준으로 관리하고, 개별 Realtime event는 event id로 중복 저장을 방지합니다.
 - 한 커밋은 사람이 이해할 수 있는 단위로 유지하고, 중요한 의사결정은 README/ADR에 남깁니다.
 
-## 구현 계획 / 진행 상태
+## 8. 구현 계획 / 진행 상태
 
 1. [x] README/ADR에 구현 범위, 아키텍처, 미구현 사항을 정리합니다.
 2. [x] DB/Auth/OpenAI/env/test/shadcn 의존성을 추가합니다.
@@ -261,14 +265,14 @@ Realtime WebRTC 이벤트 흐름과 앱 파생 상태 매핑은 [Realtime Lifecy
 9. [x] transcript 저장과 대화 기록 조회를 구현합니다.
 10. [x] 집중 테스트와 최종 README 정리를 진행합니다.
 
-## 추후 고려 사항
+## 9. 추후 고려 사항
 
 - tool calling, 서버 소유 정책 검증, 세션 모니터링이 필요해지면 server-side sideband connection을 추가합니다.
 - 긴 대화의 context와 비용 증가를 제어하기 위해 truncation 또는 summary 전략을 도입합니다.
 - 실제 마이크 환경, 억양, 배경 소음, 도메인 용어를 포함한 음성 평가셋을 만듭니다.
 - session lifecycle, latency, usage, failure를 관찰할 수 있는 운영용 observability를 추가합니다.
 
-## 운영 전 필수 보안 고려 사항
+## 10. 운영 전 필수 보안 고려 사항
 
 현재 구현은 MVP와 로컬/과제 검증을 우선한 형태입니다. 운영 서비스로 전환할 때는 최소 다음 항목을 먼저 보강해야 합니다.
 
