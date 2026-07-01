@@ -99,6 +99,9 @@ export function useRealtimeVoiceSession(): UseRealtimeVoiceSessionResult {
   const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
   const connectionInFlightRef = useRef(false);
   const connectionAttemptIdRef = useRef(0);
+  const initialMicrophonePermissionPromiseRef = useRef<Promise<void> | null>(null);
+  const initialMicrophonePermissionRequestedRef = useRef(false);
+  const isMountedRef = useRef(false);
   const conversationIdRef = useRef<string | null>(null);
   const patchedOpenAiSessionIdRef = useRef<string | null>(null);
   const patchingOpenAiSessionIdRef = useRef<OpenAiSessionPatchInFlight | null>(null);
@@ -200,6 +203,55 @@ export function useRealtimeVoiceSession(): UseRealtimeVoiceSessionResult {
     userSelectedAudioInputDeviceRef.current = Boolean(deviceId);
     setSelectedAudioInputDeviceId(deviceId);
   }, []);
+
+  const requestInitialMicrophonePermission = useCallback((): void => {
+    if (
+      initialMicrophonePermissionRequestedRef.current ||
+      !navigator.mediaDevices?.getUserMedia
+    ) {
+      return;
+    }
+
+    initialMicrophonePermissionRequestedRef.current = true;
+    const permissionPromise = requestMicrophonePermission()
+      .then(async (localStream) => {
+        const streamDeviceId = readStreamDeviceId(localStream);
+        stopMediaStream(localStream);
+
+        const nextAudioInputDevices = await refreshAudioInputDevices();
+
+        if (!isMountedRef.current) {
+          return;
+        }
+
+        if (!userSelectedAudioInputDeviceRef.current && streamDeviceId) {
+          setSelectedAudioInputDeviceId((previousDeviceId) =>
+            hasAudioInputDevice(nextAudioInputDevices, previousDeviceId)
+              ? previousDeviceId
+              : streamDeviceId,
+          );
+        }
+
+        setErrorMessage(null);
+      })
+      .catch((error: unknown) => {
+        if (!isMountedRef.current) {
+          return;
+        }
+
+        setErrorMessage(createMicrophonePermissionErrorMessage(error));
+        setStatus((previousStatus) =>
+          previousStatus === "idle" ? "error" : previousStatus,
+        );
+      })
+      .finally(() => {
+        if (initialMicrophonePermissionPromiseRef.current === permissionPromise) {
+          initialMicrophonePermissionPromiseRef.current = null;
+        }
+      });
+
+    initialMicrophonePermissionPromiseRef.current = permissionPromise;
+  }, [refreshAudioInputDevices]);
 
   const finishConversation = useCallback(async (nextConversationId: string): Promise<void> => {
     if (finishingConversationIdsRef.current.has(nextConversationId)) {
@@ -384,6 +436,7 @@ export function useRealtimeVoiceSession(): UseRealtimeVoiceSessionResult {
       }
 
       setStatus("requesting_microphone");
+      await initialMicrophonePermissionPromiseRef.current?.catch(() => undefined);
 
       const localStream = await openPreferredAudioInputStream({
         audioInputDevices,
@@ -606,10 +659,17 @@ export function useRealtimeVoiceSession(): UseRealtimeVoiceSessionResult {
   }, [cleanupConnection, finishConversation, flushRealtimeEvents]);
 
   useEffect(() => {
+    isMountedRef.current = true;
+
     return () => {
+      isMountedRef.current = false;
       cleanupConnection();
     };
   }, [cleanupConnection]);
+
+  useEffect(() => {
+    requestInitialMicrophonePermission();
+  }, [requestInitialMicrophonePermission]);
 
   useEffect(() => {
     const refreshTimerId = window.setTimeout(() => {
@@ -664,6 +724,22 @@ export function useRealtimeVoiceSession(): UseRealtimeVoiceSessionResult {
 
 function stopMediaStream(stream: MediaStream): void {
   stream.getTracks().forEach((track) => track.stop());
+}
+
+async function requestMicrophonePermission(): Promise<MediaStream> {
+  return navigator.mediaDevices.getUserMedia({ audio: true });
+}
+
+function createMicrophonePermissionErrorMessage(error: unknown): string {
+  if (error instanceof DOMException && error.name === "NotAllowedError") {
+    return "마이크 권한이 거부됐습니다. 브라우저 권한 설정에서 마이크를 허용한 뒤 다시 시도해 주세요.";
+  }
+
+  if (error instanceof Error && error.message) {
+    return error.message;
+  }
+
+  return "마이크 권한 요청에 실패했습니다.";
 }
 
 async function openPreferredAudioInputStream({
