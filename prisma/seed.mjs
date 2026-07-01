@@ -1,9 +1,11 @@
+import { randomUUID } from "node:crypto";
+
 import nextEnv from "@next/env";
-import { PrismaPg } from "@prisma/adapter-pg";
-import { PrismaClient } from "@prisma/client";
 import { hash } from "bcryptjs";
+import pg from "pg";
 
 const { loadEnvConfig } = nextEnv;
+const { Client } = pg;
 
 loadEnvConfig(process.cwd());
 
@@ -13,14 +15,7 @@ if (!connectionString) {
   throw new Error("DATABASE_URL is required to seed the database.");
 }
 
-const adapter = new PrismaPg({ connectionString });
-const prisma = new PrismaClient({
-  adapter,
-  transactionOptions: {
-    maxWait: 5_000,
-    timeout: 10_000,
-  },
-});
+const client = new Client({ connectionString });
 
 const demoUsers = [
   {
@@ -36,24 +31,25 @@ const demoUsers = [
 ];
 
 try {
+  await client.connect();
+
   for (const user of demoUsers) {
     const passwordHash = await hash(user.password, 12);
 
-    await prisma.user.upsert({
-      where: { email: user.email },
-      update: {
-        name: user.name,
-        passwordHash,
-      },
-      create: {
-        email: user.email,
-        name: user.name,
-        passwordHash,
-      },
-    });
+    await client.query(
+      `
+        INSERT INTO users (id, email, name, password_hash, created_at, updated_at)
+        VALUES ($1, $2, $3, $4, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+        ON CONFLICT (email) DO UPDATE SET
+          name = EXCLUDED.name,
+          password_hash = EXCLUDED.password_hash,
+          updated_at = CURRENT_TIMESTAMP
+      `,
+      [randomUUID(), user.email, user.name, passwordHash],
+    );
   }
 
   console.log(`Seeded ${demoUsers.length} demo users.`);
 } finally {
-  await prisma.$disconnect();
+  await client.end();
 }

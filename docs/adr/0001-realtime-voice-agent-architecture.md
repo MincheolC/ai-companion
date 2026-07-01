@@ -19,7 +19,7 @@ MVP 구현 기준으로 채택합니다.
 - 브라우저 음성 대화는 OpenAI Realtime API over WebRTC를 우선 사용합니다.
 - 로컬 저장소는 PostgreSQL과 Prisma를 사용합니다.
 - 로컬 PostgreSQL은 `docker-compose.yml`로 실행합니다.
-- 인증은 MVP에서 Auth.js credentials flow로 시작합니다.
+- 인증은 MVP에서 custom JWT session cookie로 시작합니다.
 - DB와 event 저장 모델을 확정하기 전에 작은 Realtime WebRTC spike를 먼저 구현하고, 관찰한 event lifecycle을 durable schema 설계 기준에 반영합니다.
 
 ## 구조
@@ -84,6 +84,14 @@ sequenceDiagram
 ```
 
 ## 판단 근거
+
+### 인증은 JWT cookie로 단순화한다
+
+초기에는 Auth.js credentials flow를 검토했지만, 현재 MVP는 seed user 2명으로 로그인하고 사용자별 대화 기록 경계를 확인하는 것이 핵심입니다. OAuth provider, email verification, DB-backed session table, WebAuthn authenticator table은 지금 단계의 요구사항보다 큽니다.
+
+따라서 인증은 직접 관리하는 JWT와 HttpOnly cookie로 시작합니다. 서버는 `AUTH_SECRET`으로 7일짜리 session token을 서명하고, cookie는 `httpOnly`, `sameSite: "lax"`, production `secure`, `path: "/"`를 기본값으로 둡니다. API 응답에는 `passwordHash`를 포함하지 않고, Route Handler는 public endpoint와 같은 보안 경계로 다룹니다.
+
+이 결정은 MVP 범위를 줄이기 위한 선택입니다. OAuth, password reset, refresh token rotation, WebAuthn, 운영용 account lifecycle이 필요해지면 별도 ADR로 인증 범위를 다시 넓힙니다.
 
 ### WebRTC를 우선 선택한다
 
@@ -152,7 +160,7 @@ Realtime voice session은 대화가 길어질수록 이후 turn의 입력 contex
 3. [x] OpenAI Realtime WebRTC를 최소 구현해 "안녕" 대화를 테스트합니다.
 4. [x] spike 결과를 README/ADR에 반영합니다.
 5. [x] Prisma schema, migration, seed user를 추가합니다.
-6. [ ] Auth.js 로그인과 보호 라우트를 구현합니다.
+6. [ ] JWT cookie 로그인 화면과 보호 라우트를 구현합니다.
 7. [ ] voice chat UI shell을 구현합니다.
 8. [ ] Realtime session API와 WebRTC client flow를 본 구현합니다.
 9. [ ] transcript 저장과 대화 기록 조회를 구현합니다.

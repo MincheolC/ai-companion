@@ -4,7 +4,7 @@ AI Companion은 사용자가 웹에서 AI 음성 에이전트와 실시간으로
 
 이 프로젝트는 Product Engineer(FS) 과제 요구사항을 만족하는 것을 목표로 하되, 단순 데모가 아니라 실제 서비스 운영을 염두에 둔 MVP로 구현합니다. 로컬 실행 가능성, 인증, 대화 기록의 데이터 정합성, 동시 접속 사용자 분리, 비용과 정확도 관찰 가능성을 함께 고려합니다.
 
-> 현재 상태: 기반 의존성, Docker Compose, shadcn 설정, 테스트 설정, Prisma schema/migration/seed, OpenAI Realtime WebRTC spike는 추가했습니다. `/realtime-spike`에서 인증/DB/저장 없이 실제 마이크와 "안녕" 텍스트 이벤트로 Realtime 이벤트 흐름을 확인할 수 있습니다. Auth.js 로그인, 보호 라우트, durable conversation 저장은 다음 단계에서 구현합니다.
+> 현재 상태: 기반 의존성, Docker Compose, shadcn 설정, 테스트 설정, Prisma schema/migration/seed, custom JWT cookie auth API foundation, OpenAI Realtime WebRTC spike는 추가했습니다. `/realtime-spike`에서 인증/DB/저장 없이 실제 마이크와 "안녕" 텍스트 이벤트로 Realtime 이벤트 흐름을 확인할 수 있습니다. 로그인 화면, 보호 라우트, durable conversation 저장은 다음 단계에서 구현합니다.
 
 ## 목표
 
@@ -48,7 +48,7 @@ PostgreSQL은 `docker-compose.yml`로 로컬에 띄우고, 웹 애플리케이�
 - UI: shadcn/ui, Tailwind CSS, lucide-react
 - 음성 대화: OpenAI Realtime API over WebRTC
 - 데이터베이스: PostgreSQL, Prisma
-- 인증: Auth.js credentials flow
+- 인증: custom JWT session cookie
 - 검증: zod
 - 테스트: Vitest, Testing Library
 
@@ -59,6 +59,8 @@ PostgreSQL은 `docker-compose.yml`로 로컬에 띄우고, 웹 애플리케이�
 각 음성 대화는 우리 DB의 `conversationId`를 기준으로 하나의 대화 세션으로 관리합니다. 이 대화는 `userId`에 소속되고, OpenAI Realtime의 session/call id와 연결됩니다. Realtime에서 들어오는 개별 event는 event id로 구분해 같은 transcript나 event가 중복 저장되지 않게 합니다.
 
 현재 `/realtime-spike`는 이 목표 구조의 전단계입니다. `POST /api/realtime/client-secret`로 ephemeral credential만 발급하고, 인증 사용자/DB conversation/persistence 없이 Realtime 이벤트 형태와 저장 경계를 관찰합니다.
+
+인증은 MVP 범위에 맞춰 seed user 기반 credentials 로그인과 HttpOnly JWT session cookie로 시작합니다. OAuth, email verification, WebAuthn, DB-backed session table은 초기 범위에서 제외하고, 서버 API는 `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me`를 기준으로 확장합니다.
 
 상세 의사결정은 [ADR 0001](docs/adr/0001-realtime-voice-agent-architecture.md)에 기록합니다.
 Realtime WebRTC 이벤트 흐름과 앱 파생 상태 매핑은 [Realtime Lifecycle Notes](docs/realtime/realtime-lifecycle.md)에 정리합니다.
@@ -115,7 +117,7 @@ Realtime WebRTC 이벤트 흐름과 앱 파생 상태 매핑은 [Realtime Lifecy
 3. [x] OpenAI Realtime WebRTC를 아주 작게 구현해 "안녕" 정도의 대화를 테스트하고 응답 포맷을 확인합니다.
 4. [x] spike 결과를 README/ADR에 반영합니다.
 5. [x] Prisma schema, migration, seed user를 추가합니다.
-6. [ ] Auth.js 로그인과 보호 라우트를 구현합니다.
+6. [ ] JWT cookie 로그인 화면과 보호 라우트를 구현합니다.
 7. [ ] ChatGPT realtime voice 채팅 UX를 참고해 voice chat UI shell을 구현합니다.
 8. [ ] Realtime session API와 WebRTC client flow를 본 구현합니다.
 9. [ ] transcript 저장과 대화 기록 조회를 구현합니다.
