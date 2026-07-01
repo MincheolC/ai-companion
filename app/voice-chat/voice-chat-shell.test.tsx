@@ -230,6 +230,52 @@ describe("VoiceChatShell", () => {
     });
   });
 
+  it("renders live transcript messages in conversation item order", async () => {
+    setupRealtimeTestEnvironment();
+
+    render(<VoiceChatShell />);
+
+    fireEvent.click(screen.getByRole("button", { name: "시작" }));
+
+    await waitFor(() => {
+      expect(latestDataChannel).not.toBeNull();
+    });
+
+    latestDataChannel?.emitOpen();
+    latestDataChannel?.emitMessage({
+      item: {
+        id: "item_user_1",
+      },
+      type: "conversation.item.added",
+    });
+    latestDataChannel?.emitMessage({
+      item: {
+        id: "item_assistant_1",
+      },
+      response_id: "resp_1",
+      type: "response.output_item.added",
+    });
+    latestDataChannel?.emitMessage({
+      delta: "AI가 먼저 도착",
+      item_id: "item_assistant_1",
+      response_id: "resp_1",
+      type: "response.output_audio_transcript.delta",
+    });
+    latestDataChannel?.emitMessage({
+      item_id: "item_user_1",
+      transcript: "사용자가 늦게 도착",
+      type: "conversation.item.input_audio_transcription.completed",
+    });
+
+    const userTranscript = await screen.findByText("사용자가 늦게 도착");
+    const assistantTranscript = screen.getByText("AI가 먼저 도착");
+
+    expect(
+      userTranscript.compareDocumentPosition(assistantTranscript) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
   it("persists data channel events in a batch", async () => {
     const { fetchMock } = setupRealtimeTestEnvironment();
 

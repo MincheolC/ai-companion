@@ -106,6 +106,55 @@ describe("Realtime event summary", () => {
     ]);
   });
 
+  test("orders transcript messages by committed conversation item order", () => {
+    const summary = [
+      {
+        item: {
+          id: "item_user_1",
+        },
+        type: "conversation.item.added",
+      },
+      {
+        item: {
+          id: "item_assistant_1",
+        },
+        response_id: "resp_1",
+        type: "response.output_item.added",
+      },
+      {
+        delta: "먼저 도착한 AI",
+        item_id: "item_assistant_1",
+        response_id: "resp_1",
+        type: "response.output_audio_transcript.delta",
+      },
+      {
+        item_id: "item_user_1",
+        transcript: "늦게 도착한 사용자",
+        type: "conversation.item.input_audio_transcription.completed",
+      },
+      {
+        item_id: "item_assistant_1",
+        response_id: "resp_1",
+        transcript: "AI 최종 응답",
+        type: "response.output_audio_transcript.done",
+      },
+    ].reduce(summarizeRealtimeEvent, createEmptyRealtimeEventSummary());
+
+    expect(summary.conversationItemOrder).toEqual(["item_user_1", "item_assistant_1"]);
+    expect(summary.transcriptMessages).toMatchObject([
+      {
+        content: "늦게 도착한 사용자",
+        itemId: "item_user_1",
+        role: "USER",
+      },
+      {
+        content: "AI 최종 응답",
+        itemId: "item_assistant_1",
+        role: "ASSISTANT",
+      },
+    ]);
+  });
+
   test("updates an assistant streaming transcript when the final transcript arrives", () => {
     const summary = [
       {
