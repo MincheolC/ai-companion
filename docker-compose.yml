@@ -1,0 +1,22 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: ai-companion-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ai_companion
+      POSTGRES_PASSWORD: ai_companion
+      POSTGRES_DB: ai_companion
+    ports:
+      - "54322:5432"
+    volumes:
+      - ai_companion_postgres_data:/var/lib/postgresql/data
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ai_companion -d ai_companion"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  ai_companion_postgres_data:
