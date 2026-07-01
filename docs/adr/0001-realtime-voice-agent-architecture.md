@@ -175,7 +175,7 @@ Realtime voice session은 대화가 길어질수록 이후 turn의 입력 contex
 7. [x] voice chat UI shell을 구현합니다.
 8. [x] Realtime session API와 WebRTC client flow를 본 구현합니다.
 9. [x] transcript 저장과 대화 기록 조회를 구현합니다.
-10. [ ] 집중 테스트와 최종 README 업데이트를 진행합니다.
+10. [x] 집중 테스트와 최종 README 업데이트를 진행합니다.
 
 ## 결과와 트레이드오프
 

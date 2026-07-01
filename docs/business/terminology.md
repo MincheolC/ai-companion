@@ -31,7 +31,8 @@ update_when:
 | AI 음성 에이전트 | AI voice agent | 사용자와 음성으로 대화하고 응답 음성을 생성하는 AI 상대입니다. | README, UI, API | 음성 에이전트, AI 에이전트 | 단순 STT/TTS 봇 | README, ADR 0001 |
 | 실시간 음성 대화 | realtime voice conversation | 사용자의 마이크 입력과 AI의 음성 응답이 낮은 지연으로 이어지는 대화 경험입니다. | README, UI, 문서 | 음성 대화 | 파일 전사, 녹음 업로드 | README, ADR 0001 |
 | 대화 세션 | conversation session | 우리 DB의 `conversationId`를 기준으로 관리하는 하나의 사용자-AI 1:1 음성 대화입니다. | DB, API, UI, 문서 | 음성 대화, conversation | OpenAI session과 혼용 | README, ADR 0001 |
-| 대화 기록 | conversation history | 인증된 사용자가 과거에 진행한 대화 세션과 transcript를 다시 조회하는 기록입니다. | README, UI, API | AI 대화 기록, 히스토리 | 로그만으로 축소 표현 | README |
+| 대화 기록 | conversation history | 인증된 사용자가 `/conversations`에서 과거에 진행한 대화 세션 목록과 상세 transcript를 다시 조회하는 기록입니다. | README, UI, API | AI 대화 기록, 히스토리 | 로그만으로 축소 표현 | README |
+| 동시 음성 테스트 | concurrent voice test | 서로 다른 인증 세션을 가진 2명이 동시에 `/voice-chat`에서 독립적인 1:1 음성 대화를 검증하는 수동 테스트입니다. | README, QA | 2명 동시 테스트 | 같은 브라우저 프로필 테스트 | README |
 | 발화 차례 | turn | 현재 사용자가 말하는 중인지, AI가 말하는 중인지, 또는 대기 중인지를 나타내는 대화 상태입니다. | UI, 상태 모델 | turn, 발화 상태 | 턴 소유권 | README |
 | transcript | transcript | 음성 입력이나 AI 음성 응답을 텍스트로 표현한 내용입니다. | UI, DB, API | 전사 텍스트, 대화 텍스트 | 번역문 | README, ADR 0001 |
 | final transcript | final transcript | delta가 아니라 완료 이벤트 기준으로 확정된 transcript입니다. DB 저장의 기본 기준입니다. | DB, API, event 처리 | 최종 transcript | 실시간 delta | README, ADR 0001 |
@@ -44,11 +45,11 @@ update_when:
 | --- | --- | --- | --- | --- | --- | --- |
 | 사용자 | user / `userId` | 인증을 통해 앱을 사용하는 사람입니다. 각 대화 세션의 소유자입니다. | Auth, DB, API, UI | 회원 | 고객, caller | README, ADR 0001 |
 | 대화 세션 식별자 | `conversationId` | 우리 DB에서 하나의 대화 세션을 식별하는 id입니다. | DB, API, UI route | 로컬 conversation id | OpenAI session id | README, ADR 0001 |
-| OpenAI Realtime session/call id | OpenAI session/call id | 우리 `conversationId`와 연결되는 OpenAI Realtime 측 세션 또는 call 식별자입니다. | API, DB, event 처리 | OpenAI session id, call id | conversationId | README, ADR 0001 |
-| event id | event id | Realtime에서 들어오는 개별 event를 구분해 같은 transcript나 event가 중복 저장되지 않게 하는 식별자입니다. | event 처리, DB | provider event id, client event id | conversationId | README, ADR 0001 |
-| Realtime credential | client_secret / ephemeral credential | 브라우저가 OpenAI Realtime API에 연결할 때 사용하는 짧은 수명의 credential입니다. 서버의 OpenAI API key를 대체하지 않습니다. | API, 보안, README | ephemeral credential | OpenAI API key | README, ADR 0001 |
+| OpenAI Realtime session/call id | OpenAI session/call id | 우리 `conversationId`와 연결되는 OpenAI Realtime 측 session 또는 call 식별자입니다. `session.created` 등에서 확인 가능한 값은 conversation metadata 보강에 사용합니다. | API, DB, event 처리 | OpenAI session id, call id | conversationId | README, ADR 0001 |
+| event id | event id | Realtime에서 들어오는 개별 event를 구분해 같은 transcript나 event가 중복 저장되지 않게 하는 식별자입니다. provider `event_id`가 없으면 browser `clientEventId`를 fallback으로 사용합니다. | event 처리, DB | provider event id, client event id | conversationId | README, ADR 0001 |
+| Realtime credential | client_secret / ephemeral credential | 브라우저가 OpenAI Realtime API에 연결할 때 사용하는 짧은 수명의 credential입니다. `/api/realtime/sessions` 또는 spike API가 서버에서 발급하며, 서버의 OpenAI API key를 대체하지 않습니다. | API, 보안, README | ephemeral credential | OpenAI API key | README, ADR 0001 |
 | 대화 메시지 | conversation message | 대화 세션 안에 저장되는 사용자 또는 AI의 최종 transcript 단위입니다. | DB, UI, API | 메시지 | raw event | ADR 0001 |
-| raw realtime event | raw realtime event | debugging, reconciliation, 비용 분석에 필요할 때 저장하는 원본 Realtime event입니다. | DB, event 처리 | raw event | 대화 메시지 | ADR 0001 |
+| raw realtime event | raw realtime event | debugging, reconciliation, 비용 분석을 위해 `RealtimeEvent`에 저장하는 원본 Realtime event입니다. 대화 메시지는 final/done event에서 별도로 파생합니다. | DB, event 처리 | raw event | 대화 메시지 | ADR 0001 |
 | usage | usage | Realtime 응답이나 transcription 완료 이벤트에서 얻는 token/cost 추적용 사용량 정보입니다. | 비용 추적, DB, 로그 | 사용량 | 결제 금액 | README, ADR 0001 |
 
 ## 상태 용어
@@ -78,8 +79,12 @@ update_when:
 | --- | --- | --- | --- | --- | --- | --- |
 | WebRTC | WebRTC | 브라우저에서 microphone audio stream을 보내고 assistant audio stream을 받기 위한 Realtime 연결 방식입니다. | API, UI, ADR | WebRTC transport | WebSocket과 혼용 | README, ADR 0001 |
 | data channel | data channel | WebRTC 연결에서 Realtime event를 주고받는 채널입니다. | API, event 처리 | Realtime data channel | audio stream | README, ADR 0001 |
+| persistence queue | persistence queue | 브라우저가 Realtime data channel event를 짧게 buffer하고 batch로 `POST /api/conversations/[conversationId]/realtime-events`에 저장하는 client-side queue입니다. | event 처리, UI | 저장 queue, event queue | 서버 job queue | README, ADR 0001 |
 | VAD | Voice Activity Detection | 사용자 발화 시작과 종료를 감지해 turn-taking을 돕는 기능입니다. | Realtime config, UI | voice activity detection | 음성 인식 전체 | ADR 0001 |
 | sideband connection | sideband connection | 브라우저 외에 서버가 같은 Realtime session에 연결해 도구 호출, 정책 검증, 모니터링을 수행하는 확장 방식입니다. | 추후 고려 사항 | server-side sideband | 기본 MVP 연결 | README, ADR 0001 |
+| HTTPS tunnel | HTTPS tunnel | 로컬 Next.js 개발 서버를 외부에서 접근 가능한 임시 HTTPS URL로 노출해 원격 기기와 브라우저 마이크 권한 테스트를 가능하게 하는 개발용 접속 경로입니다. | README, QA | tunnel | 운영 배포 | README |
+| cloudflared tunnel | cloudflared tunnel | `cloudflared tunnel --url http://localhost:3000`로 만드는 Cloudflare quick tunnel입니다. 2명 동시 음성 테스트 편의 기능으로 사용합니다. | README, QA | quick tunnel | named tunnel, production tunnel | README |
+| 검증 게이트 | verification gate | 변경 후 실행하는 `lint`, `test`, `build`, `audit`, `git diff --check`, Prisma validate/generate 같은 최종 확인 명령 묶음입니다. | README, QA | verify gate, 검증 명령 | 수동 클릭 테스트만으로 축소 | README |
 
 ## 금지하거나 피할 표현
 
@@ -95,5 +100,4 @@ update_when:
 
 | 항목 | 후보 표현 | 충돌 / 불확실성 | 판단 메모 | 관련 문서 |
 | --- | --- | --- | --- | --- |
-| OpenAI 연결 식별자 | OpenAI session id, call id, Realtime session id | spike 전에는 실제 API 응답에서 어떤 id를 주 저장 키로 삼을지 확정하지 않았습니다. | Realtime WebRTC spike 후 확정합니다. | ADR 0001 |
-| raw event 저장 범위 | raw realtime event, event audit log | 모든 event 저장과 최소 event 저장 사이의 범위가 아직 미정입니다. | spike 후 비용/디버깅 필요성을 보고 결정합니다. | ADR 0001 |
+| 없음 | - | 현재 MVP 용어는 README, ADR, 구현 기준으로 확정했습니다. | 새 불확실성이 생기면 이 표에 추가합니다. | README, ADR 0001 |
