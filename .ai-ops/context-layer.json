@@ -1,0 +1,171 @@
+{
+  "schemaVersion": 1,
+  "kind": "context-layer-index",
+  "documents": [
+    {
+      "status": "Active",
+      "layer": "agent",
+      "owner": "ai-ops",
+      "read_when": [
+        "before_task"
+      ],
+      "update_when": [
+        "operating_layer_changes"
+      ],
+      "path": "AGENTS.md",
+      "contentHash": "1435c1"
+    },
+    {
+      "status": "Active",
+      "layer": "agent",
+      "owner": "ai-ops",
+      "read_when": [
+        "change_impact_analysis",
+        "before_finish"
+      ],
+      "update_when": [
+        "impact_policy_changes"
+      ],
+      "path": "docs/agent/checks/impact-checklist.md",
+      "contentHash": "8dc65c"
+    },
+    {
+      "status": "Reserved",
+      "layer": "agent",
+      "owner": "project",
+      "read_when": [
+        "codebase_navigation"
+      ],
+      "update_when": [
+        "architecture_changes"
+      ],
+      "path": "docs/agent/maps/codebase-map.md",
+      "contentHash": "6907af"
+    },
+    {
+      "status": "Active",
+      "layer": "agent",
+      "owner": "ai-ops",
+      "read_when": [
+        "before_task"
+      ],
+      "update_when": [
+        "baseline_rule_changes"
+      ],
+      "path": "docs/agent/rules/00-agent-baseline.md",
+      "contentHash": "5ba94c"
+    },
+    {
+      "status": "Active",
+      "layer": "agent",
+      "owner": "ai-ops",
+      "read_when": [
+        "document_change"
+      ],
+      "update_when": [
+        "document_policy_changes"
+      ],
+      "path": "docs/agent/rules/doc-update-rules.md",
+      "contentHash": "ebad1a"
+    },
+    {
+      "status": "Active",
+      "layer": "agent",
+      "owner": "ai-ops",
+      "read_when": [
+        "before_task"
+      ],
+      "update_when": [
+        "routing_changes"
+      ],
+      "path": "docs/agent/rules/routing-rules.md",
+      "contentHash": "f2684b"
+    },
+    {
+      "status": "Active",
+      "layer": "agent",
+      "owner": "ai-ops",
+      "read_when": [
+        "before_destructive_action",
+        "before_external_side_effect"
+      ],
+      "update_when": [
+        "safety_policy_changes"
+      ],
+      "path": "docs/agent/rules/stop-rules.md",
+      "contentHash": "29001f"
+    },
+    {
+      "status": "Active",
+      "layer": "agent",
+      "owner": "ai-ops",
+      "read_when": [
+        "before_task",
+        "terminology_check"
+      ],
+      "update_when": [
+        "operating_layer_changes",
+        "terminology_changes"
+      ],
+      "path": "docs/agent/terminology.md",
+      "contentHash": "7a33d0"
+    },
+    {
+      "status": "Active",
+      "layer": "agent",
+      "owner": "ai-ops",
+      "read_when": [
+        "before_task"
+      ],
+      "update_when": [
+        "workflow_changes"
+      ],
+      "path": "docs/agent/workflow.md",
+      "contentHash": "5fe6fc"
+    },
+    {
+      "status": "Reserved",
+      "layer": "business",
+      "owner": "project",
+      "read_when": [
+        "business_rule_check"
+      ],
+      "update_when": [
+        "business_rule_changes"
+      ],
+      "path": "docs/business/business-rules.md",
+      "contentHash": "9eddc3"
+    },
+    {
+      "status": "Reserved",
+      "layer": "business",
+      "owner": "project",
+      "read_when": [
+        "terminology_check",
+        "business_rule_check",
+        "spec_lifecycle"
+      ],
+      "update_when": [
+        "terminology_changes",
+        "business_rule_changes",
+        "spec_lifecycle_changes"
+      ],
+      "path": "docs/business/terminology.md",
+      "contentHash": "64117b"
+    },
+    {
+      "status": "Active",
+      "layer": "status",
+      "owner": "project",
+      "read_when": [
+        "before_task"
+      ],
+      "update_when": [
+        "document_status_changes"
+      ],
+      "path": "docs/docs-status.md",
+      "contentHash": "5893ec"
+    }
+  ],
+  "generatedAt": "2026-07-01T04:48:46.390Z"
+}

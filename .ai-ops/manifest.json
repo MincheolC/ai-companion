@@ -1,0 +1,68 @@
+{
+  "schemaVersion": 1,
+  "kind": "project-operating-layer",
+  "tools": [
+    "codex"
+  ],
+  "managed_files": [
+    {
+      "path": "AGENTS.md",
+      "sourceHash": "0470a0"
+    },
+    {
+      "path": "docs/agent/checks/impact-checklist.md",
+      "sourceHash": "0470a0"
+    },
+    {
+      "path": "docs/agent/rules/00-agent-baseline.md",
+      "sourceHash": "0470a0"
+    },
+    {
+      "path": "docs/agent/rules/doc-update-rules.md",
+      "sourceHash": "0470a0"
+    },
+    {
+      "path": "docs/agent/rules/routing-rules.md",
+      "sourceHash": "0470a0"
+    },
+    {
+      "path": "docs/agent/rules/stop-rules.md",
+      "sourceHash": "0470a0"
+    },
+    {
+      "path": "docs/agent/terminology.md",
+      "sourceHash": "0470a0"
+    },
+    {
+      "path": "docs/agent/workflow.md",
+      "sourceHash": "0470a0"
+    }
+  ],
+  "project_files": [
+    {
+      "path": "docs/agent/maps/codebase-map.md",
+      "templateHash": "6907af",
+      "created": true
+    },
+    {
+      "path": "docs/business/business-rules.md",
+      "templateHash": "9eddc3",
+      "created": true
+    },
+    {
+      "path": "docs/business/terminology.md",
+      "templateHash": "64117b",
+      "created": true
+    },
+    {
+      "path": "docs/docs-status.md",
+      "templateHash": "5893ec",
+      "created": true
+    }
+  ],
+  "packs": [],
+  "settings": {},
+  "sourceHash": "0470a0",
+  "cliVersion": "1.9.0",
+  "generatedAt": "2026-07-01T04:48:46.390Z"
+}
