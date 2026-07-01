@@ -1,11 +1,10 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { SafeUser } from "@/lib/auth/user";
-
 import { VoiceChatShell } from "./voice-chat-shell";
 
 type RealtimeFetchOptions = Readonly<{
+  audioInputDevices?: readonly FakeAudioInputDevice[];
   conversationIds?: readonly string[];
   eventPersistenceResponse?: Promise<Response>;
   eventPersistenceResponseStatus?: number;
@@ -31,12 +30,10 @@ type Deferred<T> = Readonly<{
   resolve: (value: T) => void;
 }>;
 type FetchMockCall = readonly [RequestInfo | URL, RequestInit?];
-
-const user: SafeUser = {
-  id: "user_123",
-  email: "demo1@example.com",
-  name: "Demo User 1",
-};
+type FakeAudioInputDevice = Readonly<{
+  deviceId: string;
+  label: string;
+}>;
 
 let latestDataChannel: FakeRTCDataChannel | null = null;
 let latestPeerConnection: FakeRTCPeerConnection | null = null;
@@ -50,19 +47,18 @@ describe("VoiceChatShell", () => {
     latestPeerConnection = null;
   });
 
-  it("renders the signed-in user and idle state", () => {
-    render(<VoiceChatShell user={user} />);
+  it("renders the idle voice chat state", () => {
+    render(<VoiceChatShell />);
 
-    expect(screen.getByText("Demo User 1")).toBeInTheDocument();
-    expect(screen.getByText("demo1@example.com")).toBeInTheDocument();
-    expect(screen.getByText("idle")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "대기 중" })).toBeInTheDocument();
+    expect(screen.getByLabelText("마이크")).toBeInTheDocument();
     expect(screen.getByText("아직 대화가 없습니다.")).toBeInTheDocument();
   });
 
   it("starts a Realtime WebRTC session", async () => {
     const { fetchMock, getUserMedia } = setupRealtimeTestEnvironment();
 
-    render(<VoiceChatShell user={user} />);
+    render(<VoiceChatShell />);
 
     fireEvent.click(screen.getByRole("button", { name: "시작" }));
 
@@ -73,7 +69,7 @@ describe("VoiceChatShell", () => {
 
     latestDataChannel?.emitOpen();
 
-    expect(await screen.findByText("connected")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "듣는 중" })).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledWith("/api/realtime/sessions", {
       method: "POST",
     });
@@ -90,10 +86,98 @@ describe("VoiceChatShell", () => {
     );
   });
 
+  it("shows live microphone input level after opening the selected stream", async () => {
+    vi.stubGlobal("AudioContext", FakeAudioContext);
+    vi.stubGlobal("requestAnimationFrame", vi.fn(() => 1));
+    vi.stubGlobal("cancelAnimationFrame", vi.fn());
+    setupRealtimeTestEnvironment();
+
+    render(<VoiceChatShell />);
+
+    fireEvent.click(screen.getByRole("button", { name: "시작" }));
+
+    expect(await screen.findByText("100%")).toBeInTheDocument();
+    expect(screen.getByRole("meter", { name: "마이크 입력 레벨" })).toHaveAttribute(
+      "aria-valuenow",
+      "100",
+    );
+  });
+
+  it("prefers a built-in microphone over virtual audio devices", async () => {
+    const { getUserMedia } = setupRealtimeTestEnvironment({
+      audioInputDevices: [
+        {
+          deviceId: "teams",
+          label: "Microsoft Teams Audio Device",
+        },
+        {
+          deviceId: "macbook",
+          label: "MacBook Pro Microphone",
+        },
+      ],
+    });
+
+    render(<VoiceChatShell />);
+
+    await waitFor(() => {
+      expect(screen.getByLabelText("마이크")).toHaveValue("macbook");
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "시작" }));
+
+    await waitFor(() => {
+      expect(getUserMedia).toHaveBeenCalledWith({
+        audio: {
+          deviceId: {
+            exact: "macbook",
+          },
+        },
+      });
+    });
+  });
+
+  it("uses the microphone selected by the user", async () => {
+    const { getUserMedia } = setupRealtimeTestEnvironment({
+      audioInputDevices: [
+        {
+          deviceId: "macbook",
+          label: "MacBook Pro Microphone",
+        },
+        {
+          deviceId: "usb",
+          label: "USB Microphone",
+        },
+      ],
+    });
+
+    render(<VoiceChatShell />);
+
+    await waitFor(() => {
+      expect(screen.getByLabelText("마이크")).toHaveValue("macbook");
+    });
+
+    fireEvent.change(screen.getByLabelText("마이크"), {
+      target: {
+        value: "usb",
+      },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "시작" }));
+
+    await waitFor(() => {
+      expect(getUserMedia).toHaveBeenCalledWith({
+        audio: {
+          deviceId: {
+            exact: "usb",
+          },
+        },
+      });
+    });
+  });
+
   it("patches OpenAI session id and updates live transcript from data channel events", async () => {
     const { fetchMock } = setupRealtimeTestEnvironment();
 
-    render(<VoiceChatShell user={user} />);
+    render(<VoiceChatShell />);
 
     fireEvent.click(screen.getByRole("button", { name: "시작" }));
 
@@ -120,22 +204,21 @@ describe("VoiceChatShell", () => {
       delta: "반가워요",
     });
 
-    expect(await screen.findByText("sess_123")).toBeInTheDocument();
-    expect(screen.getByText("안녕")).toBeInTheDocument();
-    expect(screen.getByText("반가워요")).toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledWith(
-      "/api/realtime/sessions/conversation_123",
-      expect.objectContaining({
-        body: JSON.stringify({ openaiSessionId: "sess_123" }),
-        method: "PATCH",
-      }),
-    );
+    expect(await screen.findByText("안녕")).toBeInTheDocument();
+    expect(await screen.findByText("반가워요")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(
+        hasPatchBody(fetchMock, "conversation_123", {
+          openaiSessionId: "sess_123",
+        }),
+      ).toBe(true);
+    });
   });
 
   it("persists data channel events in a batch", async () => {
     const { fetchMock } = setupRealtimeTestEnvironment();
 
-    render(<VoiceChatShell user={user} />);
+    render(<VoiceChatShell />);
 
     fireEvent.click(screen.getByRole("button", { name: "시작" }));
 
@@ -143,7 +226,7 @@ describe("VoiceChatShell", () => {
       expect(latestDataChannel).not.toBeNull();
     });
     latestDataChannel?.emitOpen();
-    await screen.findByText("connected");
+    await screen.findByRole("heading", { name: "듣는 중" });
 
     emitPersistenceThresholdEvents();
 
@@ -183,7 +266,7 @@ describe("VoiceChatShell", () => {
       eventPersistenceResponse: firstPersistenceResponse.promise,
     });
 
-    render(<VoiceChatShell user={user} />);
+    render(<VoiceChatShell />);
 
     fireEvent.click(screen.getByRole("button", { name: "시작" }));
 
@@ -191,7 +274,7 @@ describe("VoiceChatShell", () => {
       expect(latestDataChannel).not.toBeNull();
     });
     latestDataChannel?.emitOpen();
-    await screen.findByText("connected");
+    await screen.findByRole("heading", { name: "듣는 중" });
 
     emitNumberedPersistenceEvents(10, 0);
 
@@ -224,7 +307,7 @@ describe("VoiceChatShell", () => {
   it("toggles the local audio track without network calls", async () => {
     const { fetchMock, track } = setupRealtimeTestEnvironment();
 
-    render(<VoiceChatShell user={user} />);
+    render(<VoiceChatShell />);
 
     fireEvent.click(screen.getByRole("button", { name: "시작" }));
 
@@ -232,27 +315,27 @@ describe("VoiceChatShell", () => {
       expect(latestDataChannel).not.toBeNull();
     });
     latestDataChannel?.emitOpen();
-    await screen.findByText("connected");
+    await screen.findByRole("heading", { name: "듣는 중" });
 
     const fetchCallCount = fetchMock.mock.calls.length;
 
     fireEvent.click(screen.getByRole("button", { name: "음소거" }));
 
     expect(track.enabled).toBe(false);
-    expect(screen.getByText("muted")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "음소거" })).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(fetchCallCount);
 
     fireEvent.click(screen.getByRole("button", { name: "음소거 해제" }));
 
     expect(track.enabled).toBe(true);
-    expect(screen.getByText("connected")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "듣는 중" })).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(fetchCallCount);
   });
 
   it("ends the session and marks the conversation as finished", async () => {
     const { fetchMock, track } = setupRealtimeTestEnvironment();
 
-    render(<VoiceChatShell user={user} />);
+    render(<VoiceChatShell />);
 
     fireEvent.click(screen.getByRole("button", { name: "시작" }));
 
@@ -260,7 +343,7 @@ describe("VoiceChatShell", () => {
       expect(latestDataChannel).not.toBeNull();
     });
     latestDataChannel?.emitOpen();
-    await screen.findByText("connected");
+    await screen.findByRole("heading", { name: "듣는 중" });
 
     fireEvent.click(screen.getByRole("button", { name: "종료" }));
 
@@ -275,13 +358,13 @@ describe("VoiceChatShell", () => {
     });
     expect(track.stop).toHaveBeenCalled();
     expect(latestPeerConnection?.closed).toBe(true);
-    expect(await screen.findByText("ended")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "종료됨" })).toBeInTheDocument();
   });
 
   it("flushes pending events before marking the conversation as finished", async () => {
     const { fetchMock } = setupRealtimeTestEnvironment();
 
-    render(<VoiceChatShell user={user} />);
+    render(<VoiceChatShell />);
 
     fireEvent.click(screen.getByRole("button", { name: "시작" }));
 
@@ -289,7 +372,7 @@ describe("VoiceChatShell", () => {
       expect(latestDataChannel).not.toBeNull();
     });
     latestDataChannel?.emitOpen();
-    await screen.findByText("connected");
+    await screen.findByRole("heading", { name: "듣는 중" });
 
     latestDataChannel?.emitMessage({
       event_id: "event_user_1",
@@ -300,7 +383,7 @@ describe("VoiceChatShell", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "종료" }));
 
-    await screen.findByText("ended");
+    await screen.findByRole("heading", { name: "종료됨" });
 
     const persistenceCallIndex = findRealtimeEventPersistenceCallIndex(
       fetchMock,
@@ -316,19 +399,19 @@ describe("VoiceChatShell", () => {
   it("cleans up microphone tracks when session setup fails", async () => {
     const { track } = setupRealtimeTestEnvironment({ sessionResponseStatus: 500 });
 
-    render(<VoiceChatShell user={user} />);
+    render(<VoiceChatShell />);
 
     fireEvent.click(screen.getByRole("button", { name: "시작" }));
 
     expect(await screen.findByText("Realtime session failed.")).toBeInTheDocument();
-    expect(screen.getByText("error")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "오류" })).toBeInTheDocument();
     expect(track.stop).toHaveBeenCalled();
   });
 
   it("cleans up data channel errors and allows restart", async () => {
     const { getUserMedia, track } = setupRealtimeTestEnvironment();
 
-    render(<VoiceChatShell user={user} />);
+    render(<VoiceChatShell />);
 
     fireEvent.click(screen.getByRole("button", { name: "시작" }));
 
@@ -336,13 +419,13 @@ describe("VoiceChatShell", () => {
       expect(latestDataChannel).not.toBeNull();
     });
     latestDataChannel?.emitOpen();
-    await screen.findByText("connected");
+    await screen.findByRole("heading", { name: "듣는 중" });
 
     const failedPeerConnection = latestPeerConnection;
     latestDataChannel?.emitError();
 
     expect(await screen.findByText("Realtime data channel error.")).toBeInTheDocument();
-    expect(screen.getByText("error")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "오류" })).toBeInTheDocument();
     expect(track.stop).toHaveBeenCalled();
     expect(failedPeerConnection?.closed).toBe(true);
 
@@ -359,7 +442,7 @@ describe("VoiceChatShell", () => {
       finishResponse: finishResponse.promise,
     });
 
-    render(<VoiceChatShell user={user} />);
+    render(<VoiceChatShell />);
 
     fireEvent.click(screen.getByRole("button", { name: "시작" }));
 
@@ -367,12 +450,12 @@ describe("VoiceChatShell", () => {
       expect(latestDataChannel).not.toBeNull();
     });
     latestDataChannel?.emitOpen();
-    await screen.findByText("connected");
+    await screen.findByRole("heading", { name: "듣는 중" });
 
     latestDataChannel?.emitError();
 
     expect(await screen.findByText("Realtime data channel error.")).toBeInTheDocument();
-    expect(screen.getByText("error")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "오류" })).toBeInTheDocument();
     expect(track.stop).toHaveBeenCalled();
 
     finishResponse.resolve(createPatchResponse("conversation_123", null, "FINISHED"));
@@ -383,7 +466,7 @@ describe("VoiceChatShell", () => {
       eventPersistenceResponseStatus: 503,
     });
 
-    render(<VoiceChatShell user={user} />);
+    render(<VoiceChatShell />);
 
     fireEvent.click(screen.getByRole("button", { name: "시작" }));
 
@@ -391,13 +474,13 @@ describe("VoiceChatShell", () => {
       expect(latestDataChannel).not.toBeNull();
     });
     latestDataChannel?.emitOpen();
-    await screen.findByText("connected");
+    await screen.findByRole("heading", { name: "듣는 중" });
 
     emitPersistenceThresholdEvents();
 
     expect(await screen.findByText("저장 경고")).toBeInTheDocument();
     expect(screen.getByText("Realtime event persistence failed.")).toBeInTheDocument();
-    expect(screen.getByText("connected")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "듣는 중" })).toBeInTheDocument();
     expect(track.stop).not.toHaveBeenCalled();
   });
 
@@ -406,7 +489,7 @@ describe("VoiceChatShell", () => {
       sdpResponseStatus: 500,
     });
 
-    render(<VoiceChatShell user={user} />);
+    render(<VoiceChatShell />);
 
     fireEvent.click(screen.getByRole("button", { name: "시작" }));
 
@@ -430,14 +513,14 @@ describe("VoiceChatShell", () => {
       sdpResponseStatus: 500,
     });
 
-    render(<VoiceChatShell user={user} />);
+    render(<VoiceChatShell />);
 
     fireEvent.click(screen.getByRole("button", { name: "시작" }));
 
     expect(
       await screen.findByText(/OpenAI WebRTC SDP exchange failed with 500/),
     ).toBeInTheDocument();
-    expect(screen.getByText("error")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "오류" })).toBeInTheDocument();
     expect(track.stop).toHaveBeenCalled();
 
     finishResponse.resolve(createPatchResponse("conversation_123", null, "FINISHED"));
@@ -449,14 +532,14 @@ describe("VoiceChatShell", () => {
       sessionResponse: sessionResponse.promise,
     });
 
-    render(<VoiceChatShell user={user} />);
+    render(<VoiceChatShell />);
 
     fireEvent.click(screen.getByRole("button", { name: "시작" }));
 
-    await screen.findByText("requesting_session");
+    await screen.findByRole("heading", { name: "대화 준비 중" });
     fireEvent.click(screen.getByRole("button", { name: "종료" }));
 
-    expect(await screen.findByText("ended")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "종료됨" })).toBeInTheDocument();
     expect(track.stop).toHaveBeenCalled();
 
     sessionResponse.resolve(createSessionResponse());
@@ -477,7 +560,7 @@ describe("VoiceChatShell", () => {
       failOpenAiSessionPatchOnce: true,
     });
 
-    render(<VoiceChatShell user={user} />);
+    render(<VoiceChatShell />);
 
     fireEvent.click(screen.getByRole("button", { name: "시작" }));
 
@@ -485,7 +568,7 @@ describe("VoiceChatShell", () => {
       expect(latestDataChannel).not.toBeNull();
     });
     latestDataChannel?.emitOpen();
-    await screen.findByText("connected");
+    await screen.findByRole("heading", { name: "듣는 중" });
 
     latestDataChannel?.emitMessage({
       type: "session.created",
@@ -503,8 +586,9 @@ describe("VoiceChatShell", () => {
       },
     });
 
-    expect(await screen.findByText("sess_123")).toBeInTheDocument();
-    expect(countOpenAiSessionPatchCalls(fetchMock)).toBe(2);
+    await waitFor(() => {
+      expect(countOpenAiSessionPatchCalls(fetchMock)).toBe(2);
+    });
   });
 
   it("ignores stale OpenAI session id patch responses after restart", async () => {
@@ -514,7 +598,7 @@ describe("VoiceChatShell", () => {
       openAiSessionPatchResponse: openAiSessionPatchResponse.promise,
     });
 
-    render(<VoiceChatShell user={user} />);
+    render(<VoiceChatShell />);
 
     fireEvent.click(screen.getByRole("button", { name: "시작" }));
 
@@ -523,7 +607,7 @@ describe("VoiceChatShell", () => {
     });
     const oldDataChannel = latestDataChannel;
     oldDataChannel?.emitOpen();
-    await screen.findByText("connected");
+    await screen.findByRole("heading", { name: "듣는 중" });
 
     oldDataChannel?.emitMessage({
       type: "session.created",
@@ -540,14 +624,14 @@ describe("VoiceChatShell", () => {
     });
 
     fireEvent.click(screen.getByRole("button", { name: "종료" }));
-    await screen.findByText("ended");
+    await screen.findByRole("heading", { name: "종료됨" });
 
     fireEvent.click(screen.getByRole("button", { name: "시작" }));
     await waitFor(() => {
       expect(latestDataChannel).not.toBe(oldDataChannel);
     });
     latestDataChannel?.emitOpen();
-    await screen.findByText("conversation_new");
+    await screen.findByRole("heading", { name: "듣는 중" });
 
     openAiSessionPatchResponse.resolve(
       createPatchResponse("conversation_old", "sess_old", "ACTIVE"),
@@ -564,12 +648,13 @@ describe("VoiceChatShell", () => {
       },
     });
 
-    expect(await screen.findByText("sess_new")).toBeInTheDocument();
-    expect(
-      hasPatchBody(fetchMock, "conversation_new", {
-        openaiSessionId: "sess_new",
-      }),
-    ).toBe(true);
+    await waitFor(() => {
+      expect(
+        hasPatchBody(fetchMock, "conversation_new", {
+          openaiSessionId: "sess_new",
+        }),
+      ).toBe(true);
+    });
   });
 
   it("does not show stale finish errors for late canceled session responses", async () => {
@@ -581,13 +666,13 @@ describe("VoiceChatShell", () => {
       sessionResponse: sessionResponse.promise,
     });
 
-    render(<VoiceChatShell user={user} />);
+    render(<VoiceChatShell />);
 
     fireEvent.click(screen.getByRole("button", { name: "시작" }));
-    await screen.findByText("requesting_session");
+    await screen.findByRole("heading", { name: "대화 준비 중" });
 
     fireEvent.click(screen.getByRole("button", { name: "종료" }));
-    await screen.findByText("ended");
+    await screen.findByRole("heading", { name: "종료됨" });
 
     sessionResponse.resolve(createSessionResponse());
 
@@ -601,7 +686,7 @@ describe("VoiceChatShell", () => {
     await Promise.resolve();
     await Promise.resolve();
 
-    expect(screen.getByText("ended")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "종료됨" })).toBeInTheDocument();
     expect(screen.queryByText(/finish failed/)).not.toBeInTheDocument();
   });
 
@@ -610,7 +695,7 @@ describe("VoiceChatShell", () => {
       conversationIds: ["conversation_old", "conversation_new"],
     });
 
-    render(<VoiceChatShell user={user} />);
+    render(<VoiceChatShell />);
 
     fireEvent.click(screen.getByRole("button", { name: "시작" }));
 
@@ -621,10 +706,10 @@ describe("VoiceChatShell", () => {
     const oldDataChannel = latestDataChannel;
     const oldPeerConnection = latestPeerConnection;
     oldDataChannel?.emitOpen();
-    await screen.findByText("connected");
+    await screen.findByRole("heading", { name: "듣는 중" });
 
     fireEvent.click(screen.getByRole("button", { name: "종료" }));
-    await screen.findByText("ended");
+    await screen.findByRole("heading", { name: "종료됨" });
 
     fireEvent.click(screen.getByRole("button", { name: "시작" }));
 
@@ -632,7 +717,7 @@ describe("VoiceChatShell", () => {
       expect(latestDataChannel).not.toBe(oldDataChannel);
     });
     latestDataChannel?.emitOpen();
-    await screen.findByText("conversation_new");
+    await screen.findByRole("heading", { name: "듣는 중" });
 
     oldDataChannel?.emitOpen();
     oldDataChannel?.emitError();
@@ -645,7 +730,7 @@ describe("VoiceChatShell", () => {
     oldPeerConnection?.emitFailed();
 
     await waitFor(() => {
-      expect(screen.getByText("connected")).toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: "듣는 중" })).toBeInTheDocument();
     });
     expect(screen.queryByText("Realtime data channel error.")).not.toBeInTheDocument();
     expect(latestPeerConnection?.closed).toBe(false);
@@ -785,13 +870,19 @@ function setupRealtimeTestEnvironment(
 ): RealtimeTestEnvironment {
   const track = createFakeAudioTrack();
   const stream = createFakeMediaStream(track);
-  const getUserMedia = createGetUserMediaMock(stream);
+  const getUserMedia = createGetUserMediaMock(stream, options.audioInputDevices ?? []);
+  const enumerateDevices = vi.fn<MediaDevices["enumerateDevices"]>(async () =>
+    (options.audioInputDevices ?? []).map(createFakeMediaDeviceInfo),
+  );
   const fetchMock = createRealtimeFetchMock(options);
 
   Object.defineProperty(navigator, "mediaDevices", {
     configurable: true,
     value: {
+      addEventListener: vi.fn(),
+      enumerateDevices,
       getUserMedia,
+      removeEventListener: vi.fn(),
     },
   });
   vi.stubGlobal("RTCPeerConnection", FakeRTCPeerConnectionConstructor);
@@ -811,15 +902,38 @@ function FakeRTCPeerConnectionConstructor(): RTCPeerConnection {
   return peerConnection as unknown as RTCPeerConnection;
 }
 
-function createFakeAudioTrack(): MediaStreamTrack {
+function createFakeAudioTrack(deviceId = "", label = "Fake microphone"): MediaStreamTrack {
   return {
+    addEventListener: vi.fn(),
     enabled: true,
-    getSettings: () => ({}),
-    label: "Fake microphone",
+    getSettings: () => (deviceId ? { deviceId } : {}),
+    label,
     muted: false,
+    removeEventListener: vi.fn(),
     readyState: "live",
     stop: vi.fn(),
   } as unknown as MediaStreamTrack;
+}
+
+class FakeAudioContext {
+  createMediaStreamSource(): MediaStreamAudioSourceNode {
+    return {
+      connect: vi.fn(),
+    } as unknown as MediaStreamAudioSourceNode;
+  }
+
+  createAnalyser(): AnalyserNode {
+    return {
+      fftSize: 512,
+      getByteTimeDomainData: (samples: Uint8Array): void => {
+        samples.fill(160);
+      },
+    } as unknown as AnalyserNode;
+  }
+
+  async close(): Promise<void> {
+    return;
+  }
 }
 
 function createFakeMediaStream(track: MediaStreamTrack): MediaStream {
@@ -829,8 +943,53 @@ function createFakeMediaStream(track: MediaStreamTrack): MediaStream {
   } as unknown as MediaStream;
 }
 
-function createGetUserMediaMock(stream: MediaStream) {
-  return vi.fn<MediaDevices["getUserMedia"]>(async () => stream);
+function createGetUserMediaMock(
+  defaultStream: MediaStream,
+  audioInputDevices: readonly FakeAudioInputDevice[],
+) {
+  return vi.fn<MediaDevices["getUserMedia"]>(async (constraints) => {
+    const requestedDeviceId = readRequestedAudioInputDeviceId(constraints);
+
+    if (!requestedDeviceId) {
+      return defaultStream;
+    }
+
+    const device = audioInputDevices.find(
+      (audioInputDevice) => audioInputDevice.deviceId === requestedDeviceId,
+    );
+
+    return createFakeMediaStream(
+      createFakeAudioTrack(requestedDeviceId, device?.label ?? "Fake microphone"),
+    );
+  });
+}
+
+function createFakeMediaDeviceInfo(device: FakeAudioInputDevice): MediaDeviceInfo {
+  return {
+    deviceId: device.deviceId,
+    groupId: `group-${device.deviceId}`,
+    kind: "audioinput",
+    label: device.label,
+    toJSON: () => device,
+  } as MediaDeviceInfo;
+}
+
+function readRequestedAudioInputDeviceId(
+  constraints: MediaStreamConstraints | undefined,
+): string | null {
+  const audio = constraints?.audio;
+
+  if (!isRecord(audio)) {
+    return null;
+  }
+
+  const deviceId = audio.deviceId;
+
+  if (!isRecord(deviceId) || typeof deviceId.exact !== "string") {
+    return null;
+  }
+
+  return deviceId.exact;
 }
 
 function createRealtimeFetchMock(options: RealtimeFetchOptions = {}) {

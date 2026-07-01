@@ -9,6 +9,11 @@ import {
   type RealtimeEventSummary,
 } from "@/lib/realtime/realtime-event-summary";
 
+import {
+  createEmptyVoiceMicDiagnostics,
+  startVoiceMicDiagnostics,
+  type VoiceMicDiagnostics,
+} from "./mic-diagnostics";
 import { useRealtimeEventPersistence } from "./use-realtime-event-persistence";
 
 export type VoiceConnectionStatus =
@@ -47,7 +52,14 @@ type OpenAiSessionPatchInFlight = Readonly<{
   openaiSessionId: string;
 }>;
 
+export type AudioInputDevice = Readonly<{
+  deviceId: string;
+  label: string;
+}>;
+
 type UseRealtimeVoiceSessionResult = Readonly<{
+  activeAudioInputDeviceLabel: string | null;
+  audioInputDevices: readonly AudioInputDevice[];
   canEnd: boolean;
   canMute: boolean;
   canStart: boolean;
@@ -57,9 +69,13 @@ type UseRealtimeVoiceSessionResult = Readonly<{
   expiresAt: number | null;
   isMuted: boolean;
   model: string | null;
+  micDiagnostics: VoiceMicDiagnostics;
   openaiSessionId: string | null;
   persistenceError: string | null;
+  refreshAudioInputDevices: () => Promise<void>;
   remoteAudioRef: RefObject<HTMLAudioElement | null>;
+  selectAudioInputDevice: (deviceId: string) => void;
+  selectedAudioInputDeviceId: string;
   start: () => Promise<void>;
   status: VoiceConnectionStatus;
   summary: RealtimeEventSummary;
@@ -67,11 +83,23 @@ type UseRealtimeVoiceSessionResult = Readonly<{
 }>;
 
 const OPENAI_REALTIME_CALLS_URL = "https://api.openai.com/v1/realtime/calls";
+const PREFERRED_MIC_LABEL_PATTERNS = [/macbook/i, /built[-\s]?in/i, /internal/i, /내장/];
+const DEPRIORITIZED_MIC_LABEL_PATTERNS = [
+  /teams/i,
+  /virtual/i,
+  /blackhole/i,
+  /obs/i,
+  /zoom/i,
+  /loopback/i,
+  /aggregate/i,
+  /krisp/i,
+];
 
 export function useRealtimeVoiceSession(): UseRealtimeVoiceSessionResult {
   const peerConnectionRef = useRef<RTCPeerConnection | null>(null);
   const dataChannelRef = useRef<RTCDataChannel | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
+  const micDiagnosticsCleanupRef = useRef<(() => void) | null>(null);
   const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
   const connectionInFlightRef = useRef(false);
   const connectionAttemptIdRef = useRef(0);
@@ -79,6 +107,7 @@ export function useRealtimeVoiceSession(): UseRealtimeVoiceSessionResult {
   const patchedOpenAiSessionIdRef = useRef<string | null>(null);
   const patchingOpenAiSessionIdRef = useRef<OpenAiSessionPatchInFlight | null>(null);
   const finishingConversationIdsRef = useRef<ReadonlySet<string>>(new Set());
+  const userSelectedAudioInputDeviceRef = useRef(false);
   const {
     enqueueRealtimeEvent,
     flushRealtimeEvents,
@@ -92,6 +121,14 @@ export function useRealtimeVoiceSession(): UseRealtimeVoiceSessionResult {
   const [expiresAt, setExpiresAt] = useState<number | null>(null);
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [openaiSessionId, setOpenaiSessionId] = useState<string | null>(null);
+  const [audioInputDevices, setAudioInputDevices] = useState<readonly AudioInputDevice[]>([]);
+  const [selectedAudioInputDeviceId, setSelectedAudioInputDeviceId] = useState("");
+  const [activeAudioInputDeviceLabel, setActiveAudioInputDeviceLabel] = useState<string | null>(
+    null,
+  );
+  const [micDiagnostics, setMicDiagnostics] = useState<VoiceMicDiagnostics>(
+    createEmptyVoiceMicDiagnostics,
+  );
   const [summary, setSummary] = useState<RealtimeEventSummary>(
     createEmptyRealtimeEventSummary,
   );
@@ -105,6 +142,10 @@ export function useRealtimeVoiceSession(): UseRealtimeVoiceSessionResult {
 
     peerConnectionRef.current?.close();
     peerConnectionRef.current = null;
+
+    micDiagnosticsCleanupRef.current?.();
+    micDiagnosticsCleanupRef.current = null;
+    setMicDiagnostics(createEmptyVoiceMicDiagnostics());
 
     localStreamRef.current?.getTracks().forEach((track) => track.stop());
     localStreamRef.current = null;
@@ -123,10 +164,46 @@ export function useRealtimeVoiceSession(): UseRealtimeVoiceSessionResult {
     setOpenaiSessionId(null);
     setModel(null);
     setExpiresAt(null);
+    setActiveAudioInputDeviceLabel(null);
+    setMicDiagnostics(createEmptyVoiceMicDiagnostics());
     setSummary(createEmptyRealtimeEventSummary());
     setErrorMessage(null);
     resetRealtimeEventPersistence();
   }, [resetRealtimeEventPersistence]);
+
+  const refreshAudioInputDevices = useCallback(async (): Promise<readonly AudioInputDevice[]> => {
+    if (!navigator.mediaDevices?.enumerateDevices) {
+      setAudioInputDevices([]);
+      return [];
+    }
+
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    const audioInputs = devices
+      .filter((device) => device.kind === "audioinput")
+      .map((device, index) => ({
+        deviceId: device.deviceId,
+        label: device.label || `마이크 ${index + 1}`,
+      }));
+
+    setAudioInputDevices(audioInputs);
+    setSelectedAudioInputDeviceId((previousDeviceId) => {
+      if (
+        userSelectedAudioInputDeviceRef.current ||
+        hasAudioInputDevice(audioInputs, previousDeviceId)
+      ) {
+        return previousDeviceId;
+      }
+
+      return choosePreferredAudioInputDeviceId(audioInputs) ?? "";
+    });
+
+    return audioInputs;
+  }, []);
+
+  const selectAudioInputDevice = useCallback((deviceId: string): void => {
+    userSelectedAudioInputDeviceRef.current = Boolean(deviceId);
+    setSelectedAudioInputDeviceId(deviceId);
+  }, []);
 
   const finishConversation = useCallback(async (nextConversationId: string): Promise<void> => {
     if (finishingConversationIdsRef.current.has(nextConversationId)) {
@@ -312,7 +389,11 @@ export function useRealtimeVoiceSession(): UseRealtimeVoiceSessionResult {
 
       setStatus("requesting_microphone");
 
-      const localStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const localStream = await openPreferredAudioInputStream({
+        audioInputDevices,
+        refreshAudioInputDevices,
+        selectedAudioInputDeviceId,
+      });
 
       if (connectionAttemptIdRef.current !== attemptId) {
         stopMediaStream(localStream);
@@ -320,6 +401,29 @@ export function useRealtimeVoiceSession(): UseRealtimeVoiceSessionResult {
       }
 
       localStreamRef.current = localStream;
+      const streamDeviceId = readStreamDeviceId(localStream);
+      const nextAudioInputDevices = await refreshAudioInputDevices();
+
+      if (connectionAttemptIdRef.current !== attemptId) {
+        stopMediaStream(localStream);
+        return;
+      }
+
+      setActiveAudioInputDeviceLabel(
+        findAudioInputDeviceLabel(nextAudioInputDevices, streamDeviceId) ??
+          readStreamTrackLabel(localStream),
+      );
+
+      if (!userSelectedAudioInputDeviceRef.current && streamDeviceId) {
+        setSelectedAudioInputDeviceId(streamDeviceId);
+      }
+
+      micDiagnosticsCleanupRef.current?.();
+      micDiagnosticsCleanupRef.current = startVoiceMicDiagnostics(
+        localStream,
+        setMicDiagnostics,
+      );
+
       setStatus("requesting_session");
 
       const sessionResponse = await fetch("/api/realtime/sessions", {
@@ -471,8 +575,11 @@ export function useRealtimeVoiceSession(): UseRealtimeVoiceSessionResult {
     cleanupConnection,
     failCurrentSession,
     finishConversationWithErrorMessage,
+    audioInputDevices,
     recordRealtimeEvent,
+    refreshAudioInputDevices,
     resetSessionState,
+    selectedAudioInputDeviceId,
   ]);
 
   const toggleMute = useCallback((): void => {
@@ -523,6 +630,23 @@ export function useRealtimeVoiceSession(): UseRealtimeVoiceSessionResult {
     };
   }, [cleanupConnection]);
 
+  useEffect(() => {
+    const refreshTimerId = window.setTimeout(() => {
+      void refreshAudioInputDevices();
+    }, 0);
+
+    if (!navigator.mediaDevices?.addEventListener) {
+      return () => window.clearTimeout(refreshTimerId);
+    }
+
+    navigator.mediaDevices.addEventListener("devicechange", refreshAudioInputDevices);
+
+    return () => {
+      window.clearTimeout(refreshTimerId);
+      navigator.mediaDevices.removeEventListener("devicechange", refreshAudioInputDevices);
+    };
+  }, [refreshAudioInputDevices]);
+
   const canStart = status === "idle" || status === "ended" || status === "error";
   const canMute = status === "connected" || status === "muted";
   const canEnd =
@@ -533,6 +657,8 @@ export function useRealtimeVoiceSession(): UseRealtimeVoiceSessionResult {
     status === "muted";
 
   return {
+    activeAudioInputDeviceLabel,
+    audioInputDevices,
     canEnd,
     canMute,
     canStart,
@@ -542,18 +668,131 @@ export function useRealtimeVoiceSession(): UseRealtimeVoiceSessionResult {
     expiresAt,
     isMuted: status === "muted",
     model,
+    micDiagnostics,
     openaiSessionId,
     persistenceError,
+    refreshAudioInputDevices: refreshAudioInputDevicesWithoutResult,
     remoteAudioRef,
+    selectAudioInputDevice,
+    selectedAudioInputDeviceId,
     start,
     status,
     summary,
     toggleMute,
   };
+
+  async function refreshAudioInputDevicesWithoutResult(): Promise<void> {
+    await refreshAudioInputDevices();
+  }
 }
 
 function stopMediaStream(stream: MediaStream): void {
   stream.getTracks().forEach((track) => track.stop());
+}
+
+async function openPreferredAudioInputStream({
+  audioInputDevices,
+  refreshAudioInputDevices,
+  selectedAudioInputDeviceId,
+}: Readonly<{
+  audioInputDevices: readonly AudioInputDevice[];
+  refreshAudioInputDevices: () => Promise<readonly AudioInputDevice[]>;
+  selectedAudioInputDeviceId: string;
+}>): Promise<MediaStream> {
+  if (selectedAudioInputDeviceId) {
+    return navigator.mediaDevices.getUserMedia({
+      audio: createAudioConstraints(selectedAudioInputDeviceId),
+    });
+  }
+
+  const preferredDeviceId = choosePreferredAudioInputDeviceId(audioInputDevices);
+
+  if (preferredDeviceId) {
+    return navigator.mediaDevices.getUserMedia({
+      audio: createAudioConstraints(preferredDeviceId),
+    });
+  }
+
+  const provisionalStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  const refreshedDevices = await refreshAudioInputDevices();
+  const refreshedPreferredDeviceId = choosePreferredAudioInputDeviceId(refreshedDevices);
+  const provisionalDeviceId = readStreamDeviceId(provisionalStream);
+
+  if (!refreshedPreferredDeviceId || refreshedPreferredDeviceId === provisionalDeviceId) {
+    return provisionalStream;
+  }
+
+  stopMediaStream(provisionalStream);
+
+  return navigator.mediaDevices.getUserMedia({
+    audio: createAudioConstraints(refreshedPreferredDeviceId),
+  });
+}
+
+function createAudioConstraints(deviceId: string): MediaTrackConstraints {
+  return {
+    deviceId: {
+      exact: deviceId,
+    },
+  };
+}
+
+function readStreamDeviceId(localStream: MediaStream): string | null {
+  const [track] = localStream.getAudioTracks();
+  const deviceId = track?.getSettings().deviceId;
+
+  return typeof deviceId === "string" && deviceId.length > 0 ? deviceId : null;
+}
+
+function readStreamTrackLabel(localStream: MediaStream): string | null {
+  const [track] = localStream.getAudioTracks();
+
+  return track?.label || null;
+}
+
+function choosePreferredAudioInputDeviceId(
+  devices: readonly AudioInputDevice[],
+): string | null {
+  const selectableDevices = devices.filter((device) => device.deviceId.length > 0);
+  const preferredDevice = selectableDevices.find(
+    (device) =>
+      matchesAnyPattern(device.label, PREFERRED_MIC_LABEL_PATTERNS) &&
+      !matchesAnyPattern(device.label, DEPRIORITIZED_MIC_LABEL_PATTERNS),
+  );
+
+  if (preferredDevice) {
+    return preferredDevice.deviceId;
+  }
+
+  const nonVirtualDevice = selectableDevices.find(
+    (device) =>
+      device.deviceId !== "default" &&
+      !matchesAnyPattern(device.label, DEPRIORITIZED_MIC_LABEL_PATTERNS),
+  );
+
+  return nonVirtualDevice?.deviceId ?? null;
+}
+
+function hasAudioInputDevice(
+  devices: readonly AudioInputDevice[],
+  deviceId: string,
+): boolean {
+  return Boolean(deviceId) && devices.some((device) => device.deviceId === deviceId);
+}
+
+function findAudioInputDeviceLabel(
+  devices: readonly AudioInputDevice[],
+  deviceId: string | null,
+): string | null {
+  if (!deviceId) {
+    return null;
+  }
+
+  return devices.find((device) => device.deviceId === deviceId)?.label ?? null;
+}
+
+function matchesAnyPattern(value: string, patterns: readonly RegExp[]): boolean {
+  return patterns.some((pattern) => pattern.test(value));
 }
 
 function isSameOpenAiSessionPatch(

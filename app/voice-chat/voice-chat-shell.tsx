@@ -1,72 +1,79 @@
 "use client";
 
-import { AlertCircle, AudioLines, Loader2, Mic, MicOff, PhoneOff, Play } from "lucide-react";
+import {
+  AlertCircle,
+  AudioLines,
+  Loader2,
+  Mic,
+  MicOff,
+  PhoneOff,
+  Play,
+  RefreshCw,
+} from "lucide-react";
 
-import type { SafeUser } from "@/lib/auth/user";
+import type { RealtimeTurnState } from "@/lib/realtime/realtime-event-summary";
 import { cn } from "@/lib/utils";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   Card,
+  CardAction,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
 
+import type { VoiceMicDiagnostics } from "./mic-diagnostics";
 import {
   useRealtimeVoiceSession,
+  type AudioInputDevice,
   type VoiceConnectionStatus,
 } from "./use-realtime-voice-session";
-
-type VoiceChatShellProps = Readonly<{
-  user: SafeUser;
-}>;
 
 const STATUS_META = {
   idle: {
     label: "대기 중",
-    description: "세션 준비",
+    description: "시작할 준비가 됐습니다.",
     code: "idle",
   },
   requesting_microphone: {
-    label: "마이크 요청 중",
-    description: "브라우저 권한 확인",
+    label: "마이크 확인 중",
+    description: "입력 장치를 연결하고 있습니다.",
     code: "requesting_microphone",
   },
   requesting_session: {
-    label: "세션 준비 중",
-    description: "Realtime credential 생성",
+    label: "대화 준비 중",
+    description: "AI와 연결할 준비를 하고 있습니다.",
     code: "requesting_session",
   },
   connecting: {
     label: "연결 중",
-    description: "WebRTC 연결",
+    description: "음성 채팅을 여는 중입니다.",
     code: "connecting",
   },
   connected: {
     label: "듣는 중",
-    description: "마이크 활성",
+    description: "말하면 AI가 응답합니다.",
     code: "connected",
   },
   muted: {
     label: "음소거",
-    description: "마이크 일시 중지",
+    description: "마이크가 꺼져 있습니다.",
     code: "muted",
   },
   disconnecting: {
     label: "종료 중",
-    description: "세션 정리",
+    description: "대화를 정리하고 있습니다.",
     code: "disconnecting",
   },
   ended: {
     label: "종료됨",
-    description: "세션 종료",
+    description: "대화가 종료되었습니다.",
     code: "ended",
   },
   error: {
     label: "오류",
-    description: "연결 실패",
+    description: "연결을 다시 확인해야 합니다.",
     code: "error",
   },
 } as const satisfies Record<
@@ -80,26 +87,28 @@ const STATUS_META = {
 
 const TURN_LABELS = {
   idle: "대기",
-  user_speaking: "사용자 발화 중",
+  user_speaking: "내가 말하는 중",
   assistant_speaking: "AI 발화 중",
   response_done: "응답 완료",
   error: "오류",
 } as const;
 
-export function VoiceChatShell({ user }: VoiceChatShellProps) {
+export function VoiceChatShell() {
   const {
+    activeAudioInputDeviceLabel,
+    audioInputDevices,
     canEnd,
     canMute,
     canStart,
-    conversationId,
     end,
     errorMessage,
-    expiresAt,
     isMuted,
-    model,
-    openaiSessionId,
+    micDiagnostics,
     persistenceError,
+    refreshAudioInputDevices,
     remoteAudioRef,
+    selectAudioInputDevice,
+    selectedAudioInputDeviceId,
     start,
     status,
     summary,
@@ -111,9 +120,9 @@ export function VoiceChatShell({ user }: VoiceChatShellProps) {
   );
 
   return (
-    <section className="grid flex-1 gap-4 py-6 lg:grid-cols-[minmax(0,1fr)_340px]">
-      <div className="flex min-h-[560px] flex-col rounded-xl border border-border bg-card text-card-foreground">
-        <div className="flex flex-1 flex-col items-center justify-center gap-7 px-6 py-10 text-center">
+    <section className="grid flex-1 gap-4 py-6 xl:grid-cols-[minmax(300px,0.74fr)_minmax(0,1.26fr)]">
+      <div className="flex min-h-[520px] flex-col rounded-xl border border-border bg-card text-card-foreground">
+        <div className="flex flex-1 flex-col items-center justify-center gap-6 px-5 py-8 text-center sm:px-6">
           <div className="space-y-3" aria-live="polite">
             <p className="text-sm font-medium text-muted-foreground">AI Companion Voice</p>
             <h2 className="text-3xl font-semibold tracking-tight text-foreground">
@@ -123,6 +132,16 @@ export function VoiceChatShell({ user }: VoiceChatShellProps) {
           </div>
 
           <VoiceStateIndicator status={status} />
+
+          <MicrophoneSelector
+            activeDeviceLabel={activeAudioInputDeviceLabel}
+            devices={audioInputDevices}
+            disabled={!canStart}
+            micDiagnostics={micDiagnostics}
+            selectedDeviceId={selectedAudioInputDeviceId}
+            onRefreshDevices={refreshAudioInputDevices}
+            onSelectDevice={selectAudioInputDevice}
+          />
 
           {errorMessage ? (
             <Alert className="w-full max-w-md" variant="destructive">
@@ -188,84 +207,34 @@ export function VoiceChatShell({ user }: VoiceChatShellProps) {
         </div>
 
         <audio ref={remoteAudioRef} autoPlay className="hidden" />
-
-        <div className="grid gap-3 border-t border-border p-4 sm:grid-cols-3">
-          <SessionMetric label="상태 코드" value={statusMeta.code} />
-          <SessionMetric label="모델" value={model ?? "gpt-realtime-2"} />
-          <SessionMetric label="이벤트" value={String(summary.eventCount)} />
-        </div>
       </div>
 
       <aside className="grid content-start gap-4">
-        <Card size="sm">
-          <CardHeader>
-            <CardTitle>사용자</CardTitle>
-            <CardDescription>현재 로그인</CardDescription>
+        <Card className="min-h-[520px]" size="sm">
+          <CardHeader className="border-b">
+            <CardTitle>대화 로그</CardTitle>
+            <CardAction>
+              <TurnIndicator turnState={summary.turnState} />
+            </CardAction>
           </CardHeader>
-          <CardContent>
-            <dl className="space-y-3 text-sm">
-              <InfoRow label="이름" value={user.name ?? "-"} />
-              <InfoRow label="이메일" value={user.email} />
-            </dl>
-          </CardContent>
-        </Card>
-
-        <Card size="sm">
-          <CardHeader>
-            <CardTitle>세션</CardTitle>
-            <CardDescription>Realtime</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <dl className="space-y-3 text-sm">
-              <InfoRow label="연결" value={statusMeta.label} />
-              <InfoRow label="마이크" value={getMicrophoneLabel(status)} />
-              <InfoRow label="대화 세션" value={conversationId ?? "-"} />
-              <InfoRow label="OpenAI 세션" value={openaiSessionId ?? "-"} />
-              <InfoRow label="마지막 이벤트" value={summary.lastEventType ?? "-"} />
-              <InfoRow label="발화 차례" value={TURN_LABELS[summary.turnState]} />
-              <InfoRow
-                label="Credential 만료"
-                value={expiresAt === null ? "-" : String(expiresAt)}
-              />
-            </dl>
-          </CardContent>
-        </Card>
-
-        <Card size="sm">
-          <CardHeader>
-            <CardTitle>Transcript</CardTitle>
-            <CardDescription>Live</CardDescription>
-          </CardHeader>
-          <CardContent>
+          <CardContent className="flex flex-1 flex-col">
             {hasTranscript ? (
-              <div className="space-y-3">
-                <TranscriptBlock label="사용자" value={summary.inputTranscript} />
+              <div className="grid flex-1 content-start gap-3">
+                <TranscriptBlock align="end" label="나" value={summary.inputTranscript} />
                 <TranscriptBlock
-                  label="AI 음성"
-                  value={summary.assistantAudioTranscript}
+                  align="start"
+                  label="AI"
+                  value={summary.assistantAudioTranscript || summary.outputText}
                 />
-                <TranscriptBlock label="AI 텍스트" value={summary.outputText} />
+                {summary.assistantAudioTranscript && summary.outputText ? (
+                  <TranscriptBlock align="start" label="AI 메시지" value={summary.outputText} />
+                ) : null}
               </div>
             ) : (
-              <div className="rounded-lg border border-dashed border-border bg-muted/30 px-4 py-8 text-center">
+              <div className="flex flex-1 flex-col items-center justify-center rounded-lg border border-dashed border-border bg-muted/30 px-4 py-8 text-center">
                 <p className="text-sm font-medium text-foreground">아직 대화가 없습니다.</p>
-                <p className="mt-1 text-sm text-muted-foreground">-</p>
               </div>
             )}
-          </CardContent>
-        </Card>
-
-        <Card size="sm">
-          <CardHeader>
-            <CardTitle>Usage</CardTitle>
-            <CardDescription>Candidate</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <UsageBlock
-              label="Input transcription"
-              value={summary.lastInputTranscriptionUsage}
-            />
-            <UsageBlock label="Response" value={summary.lastUsage} />
           </CardContent>
         </Card>
       </aside>
@@ -320,84 +289,145 @@ function VoiceStateIndicator({ status }: Readonly<{ status: VoiceConnectionStatu
   );
 }
 
-function SessionMetric({ label, value }: Readonly<{ label: string; value: string }>) {
+function MicrophoneSelector({
+  activeDeviceLabel,
+  devices,
+  disabled,
+  micDiagnostics,
+  selectedDeviceId,
+  onRefreshDevices,
+  onSelectDevice,
+}: Readonly<{
+  activeDeviceLabel: string | null;
+  devices: readonly AudioInputDevice[];
+  disabled: boolean;
+  micDiagnostics: VoiceMicDiagnostics;
+  selectedDeviceId: string;
+  onRefreshDevices: () => Promise<void>;
+  onSelectDevice: (deviceId: string) => void;
+}>) {
+  const levelPercent = Math.round(micDiagnostics.level * 100);
+
   return (
-    <div className="rounded-lg border border-border bg-background px-3 py-2">
-      <p className="text-xs font-medium text-muted-foreground">{label}</p>
-      <p className="mt-1 break-all text-sm font-medium text-foreground">{value}</p>
+    <div className="w-full max-w-md text-left">
+      <label
+        className="flex items-center gap-2 text-sm font-medium text-muted-foreground"
+        htmlFor="voice-chat-audio-input"
+      >
+        <Mic className="size-4" aria-hidden="true" />
+        마이크
+      </label>
+      <div className="mt-2 flex gap-2">
+        <select
+          className="h-9 min-w-0 flex-1 rounded-lg border border-input bg-background px-3 text-sm outline-none transition-colors focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50"
+          disabled={disabled}
+          id="voice-chat-audio-input"
+          value={selectedDeviceId}
+          onChange={(event) => onSelectDevice(event.currentTarget.value)}
+        >
+          <option value="">자동 선택</option>
+          {devices.map((device) => (
+            <option key={device.deviceId || device.label} value={device.deviceId}>
+              {device.label}
+            </option>
+          ))}
+        </select>
+        <Button
+          aria-label="마이크 목록 새로고침"
+          disabled={disabled}
+          onClick={() => void onRefreshDevices()}
+          size="icon-lg"
+          title="마이크 목록 새로고침"
+          type="button"
+          variant="outline"
+        >
+          <RefreshCw aria-hidden="true" />
+        </Button>
+      </div>
+      {activeDeviceLabel ? (
+        <p className="mt-2 truncate text-xs text-muted-foreground">
+          사용 중: {activeDeviceLabel}
+        </p>
+      ) : null}
+      <div className="mt-4">
+        <div className="flex items-center justify-between gap-3 text-xs font-medium text-muted-foreground">
+          <span>입력 레벨</span>
+          <span>{levelPercent}%</span>
+        </div>
+        <div
+          aria-label="마이크 입력 레벨"
+          aria-valuemax={100}
+          aria-valuemin={0}
+          aria-valuenow={levelPercent}
+          className="mt-2 h-2.5 overflow-hidden rounded-full bg-muted"
+          role="meter"
+        >
+          <div
+            className="h-full rounded-full bg-primary transition-[width] duration-75"
+            style={{ width: `${levelPercent}%` }}
+          />
+        </div>
+      </div>
     </div>
   );
 }
 
-function InfoRow({ label, value }: Readonly<{ label: string; value: string }>) {
+function TurnIndicator({ turnState }: Readonly<{ turnState: RealtimeTurnState }>) {
+  const userActive = turnState === "user_speaking";
+  const assistantActive = turnState === "assistant_speaking";
+
   return (
-    <div>
-      <dt className="text-muted-foreground">{label}</dt>
-      <dd className="mt-1 break-all font-medium text-foreground">{value}</dd>
+    <div
+      aria-label={`현재 차례: ${TURN_LABELS[turnState]}`}
+      className="flex items-center gap-1 rounded-full bg-muted p-1 text-xs font-medium"
+    >
+      <span
+        className={cn(
+          "rounded-full px-2 py-1 text-muted-foreground",
+          userActive && "bg-primary text-primary-foreground",
+        )}
+      >
+        나
+      </span>
+      <span
+        className={cn(
+          "rounded-full px-2 py-1 text-muted-foreground",
+          assistantActive && "bg-foreground text-background",
+        )}
+      >
+        AI
+      </span>
     </div>
   );
 }
 
-function TranscriptBlock({ label, value }: Readonly<{ label: string; value: string }>) {
+function TranscriptBlock({
+  align,
+  label,
+  value,
+}: Readonly<{ align: "start" | "end"; label: string; value: string }>) {
   if (!value) {
     return null;
   }
 
   return (
-    <div className="rounded-lg border border-border bg-background px-3 py-2">
-      <p className="text-xs font-medium text-muted-foreground">{label}</p>
-      <p className="mt-1 whitespace-pre-wrap text-sm text-foreground">{value}</p>
+    <div
+      className={cn(
+        "max-w-[82%] rounded-lg border px-4 py-3",
+        align === "end"
+          ? "justify-self-end border-primary/20 bg-primary text-primary-foreground"
+          : "justify-self-start border-border bg-background text-foreground",
+      )}
+    >
+      <p
+        className={cn(
+          "text-xs font-medium",
+          align === "end" ? "text-primary-foreground/80" : "text-muted-foreground",
+        )}
+      >
+        {label}
+      </p>
+      <p className="mt-1 whitespace-pre-wrap text-sm leading-6">{value}</p>
     </div>
   );
-}
-
-function UsageBlock({ label, value }: Readonly<{ label: string; value: unknown | null }>) {
-  return (
-    <div className="rounded-lg border border-border bg-background px-3 py-2">
-      <p className="text-xs font-medium text-muted-foreground">{label}</p>
-      <pre className="mt-1 max-h-28 overflow-auto whitespace-pre-wrap break-all text-xs text-foreground">
-        {formatUsageCandidate(value)}
-      </pre>
-    </div>
-  );
-}
-
-function getMicrophoneLabel(status: VoiceConnectionStatus): string {
-  if (status === "connected") {
-    return "활성";
-  }
-
-  if (status === "muted") {
-    return "음소거";
-  }
-
-  if (
-    status === "requesting_microphone" ||
-    status === "requesting_session" ||
-    status === "connecting"
-  ) {
-    return "준비 중";
-  }
-
-  if (status === "disconnecting" || status === "ended") {
-    return "비활성";
-  }
-
-  if (status === "error") {
-    return "확인 필요";
-  }
-
-  return "대기";
-}
-
-function formatUsageCandidate(value: unknown | null): string {
-  if (value === null) {
-    return "-";
-  }
-
-  try {
-    return JSON.stringify(value, null, 2);
-  } catch {
-    return "[unserializable]";
-  }
 }

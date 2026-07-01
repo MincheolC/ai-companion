@@ -36,7 +36,7 @@ export default async function VoiceChatPage(): Promise<ReactElement> {
           </div>
         </header>
 
-        <VoiceChatShell user={user} />
+        <VoiceChatShell />
       </div>
     </main>
   );
