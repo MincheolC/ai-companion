@@ -42,9 +42,10 @@ OPENAI_API_KEY="sk-replace-me"
 OPENAI_REALTIME_MODEL="gpt-realtime-2"
 ```
 
-PostgreSQL을 띄우고 migration과 seed를 적용합니다.
+Prisma Client를 생성한 뒤 PostgreSQL을 띄우고 migration과 seed를 적용합니다.
 
 ```bash
+npm run prisma:generate
 docker compose up -d
 npx prisma migrate deploy
 npx prisma db seed
