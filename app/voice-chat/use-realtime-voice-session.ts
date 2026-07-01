@@ -79,6 +79,7 @@ type UseRealtimeVoiceSessionResult = Readonly<{
 }>;
 
 const OPENAI_REALTIME_CALLS_URL = "https://api.openai.com/v1/realtime/calls";
+const INITIAL_MICROPHONE_ACCESS_DELAY_MS = 50;
 const PREFERRED_MIC_LABEL_PATTERNS = [/macbook/i, /built[-\s]?in/i, /internal/i, /내장/];
 const DEPRIORITIZED_MIC_LABEL_PATTERNS = [
   /teams/i,
@@ -105,6 +106,7 @@ export function useRealtimeVoiceSession(): UseRealtimeVoiceSessionResult {
   const patchingOpenAiSessionIdRef = useRef<OpenAiSessionPatchInFlight | null>(null);
   const finishingConversationIdsRef = useRef<ReadonlySet<string>>(new Set());
   const userSelectedAudioInputDeviceRef = useRef(false);
+  const initialMicrophoneAccessRequestedRef = useRef(false);
   const {
     enqueueRealtimeEvent,
     flushRealtimeEvents,
@@ -201,6 +203,81 @@ export function useRealtimeVoiceSession(): UseRealtimeVoiceSessionResult {
     userSelectedAudioInputDeviceRef.current = Boolean(deviceId);
     setSelectedAudioInputDeviceId(deviceId);
   }, []);
+
+  const requestInitialMicrophoneAccess = useCallback(async (): Promise<void> => {
+    if (
+      initialMicrophoneAccessRequestedRef.current ||
+      connectionInFlightRef.current ||
+      peerConnectionRef.current ||
+      localStreamRef.current
+    ) {
+      return;
+    }
+
+    initialMicrophoneAccessRequestedRef.current = true;
+    const initialAttemptId = connectionAttemptIdRef.current;
+
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setErrorMessage("이 브라우저에서는 마이크를 사용할 수 없습니다.");
+      setStatus("error");
+      return;
+    }
+
+    let permissionStream: MediaStream | null = null;
+
+    try {
+      permissionStream = await openPreferredAudioInputStream({
+        audioInputDevices,
+        refreshAudioInputDevices,
+        selectedAudioInputDeviceId,
+      });
+
+      if (
+        !isMountedRef.current ||
+        connectionAttemptIdRef.current !== initialAttemptId ||
+        localStreamRef.current
+      ) {
+        return;
+      }
+
+      const streamDeviceId = readStreamDeviceId(permissionStream);
+      const nextAudioInputDevices = await refreshAudioInputDevices();
+
+      if (
+        !isMountedRef.current ||
+        connectionAttemptIdRef.current !== initialAttemptId ||
+        localStreamRef.current
+      ) {
+        return;
+      }
+
+      setActiveAudioInputDeviceLabel(
+        findAudioInputDeviceLabel(nextAudioInputDevices, streamDeviceId) ??
+          readStreamTrackLabel(permissionStream),
+      );
+
+      if (!userSelectedAudioInputDeviceRef.current && streamDeviceId) {
+        setSelectedAudioInputDeviceId(streamDeviceId);
+      }
+
+      setErrorMessage(null);
+    } catch (error) {
+      if (
+        !isMountedRef.current ||
+        connectionAttemptIdRef.current !== initialAttemptId ||
+        localStreamRef.current
+      ) {
+        return;
+      }
+
+      setErrorMessage(
+        error instanceof Error ? error.message : "마이크 권한을 확인할 수 없습니다.",
+      );
+      setStatus("error");
+    } finally {
+      permissionStream?.getTracks().forEach((track) => track.stop());
+    }
+  }, [audioInputDevices, refreshAudioInputDevices, selectedAudioInputDeviceId]);
 
   const finishConversation = useCallback(async (nextConversationId: string): Promise<void> => {
     if (finishingConversationIdsRef.current.has(nextConversationId)) {
@@ -616,21 +693,21 @@ export function useRealtimeVoiceSession(): UseRealtimeVoiceSessionResult {
   }, [cleanupConnection]);
 
   useEffect(() => {
-    const refreshTimerId = window.setTimeout(() => {
-      void refreshAudioInputDevices();
-    }, 0);
+    const initialMicrophoneAccessTimerId = window.setTimeout(() => {
+      void requestInitialMicrophoneAccess();
+    }, INITIAL_MICROPHONE_ACCESS_DELAY_MS);
 
     if (!navigator.mediaDevices?.addEventListener) {
-      return () => window.clearTimeout(refreshTimerId);
+      return () => window.clearTimeout(initialMicrophoneAccessTimerId);
     }
 
     navigator.mediaDevices.addEventListener("devicechange", refreshAudioInputDevices);
 
     return () => {
-      window.clearTimeout(refreshTimerId);
+      window.clearTimeout(initialMicrophoneAccessTimerId);
       navigator.mediaDevices.removeEventListener("devicechange", refreshAudioInputDevices);
     };
-  }, [refreshAudioInputDevices]);
+  }, [refreshAudioInputDevices, requestInitialMicrophoneAccess]);
 
   const canStart = status === "idle" || status === "ended" || status === "error";
   const canEnd =

@@ -48,6 +48,8 @@ describe("VoiceChatShell", () => {
   });
 
   it("renders the idle voice chat state", () => {
+    setupRealtimeTestEnvironment();
+
     render(<VoiceChatShell />);
 
     expect(screen.getByRole("heading", { name: "대기 중" })).toBeInTheDocument();
@@ -56,16 +58,15 @@ describe("VoiceChatShell", () => {
     expect(screen.getByText("아직 대화가 없습니다.")).toBeInTheDocument();
   });
 
-  it("does not request microphone permission before the user starts a session", async () => {
+  it("requests microphone permission on page load without creating a session", async () => {
     const { fetchMock, getUserMedia } = setupRealtimeTestEnvironment();
 
     render(<VoiceChatShell />);
 
     await waitFor(() => {
-      expect(screen.getByLabelText("마이크")).toBeInTheDocument();
+      expect(getUserMedia).toHaveBeenCalledWith({ audio: true });
     });
 
-    expect(getUserMedia).not.toHaveBeenCalled();
     expect(fetchMock).not.toHaveBeenCalled();
     expect(screen.getByRole("heading", { name: "대기 중" })).toBeInTheDocument();
   });
