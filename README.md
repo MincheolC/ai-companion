@@ -4,7 +4,7 @@ AI Companion은 사용자가 웹에서 AI 음성 에이전트와 실시간으로
 
 이 프로젝트는 Product Engineer(FS) 과제 요구사항을 만족하는 것을 목표로 하되, 단순 데모가 아니라 실제 서비스 운영을 염두에 둔 MVP로 구현합니다. 로컬 실행 가능성, 인증, 대화 기록의 데이터 정합성, 동시 접속 사용자 분리, 비용과 정확도 관찰 가능성을 함께 고려합니다.
 
-> 현재 상태: 이 문서는 구현 방향을 먼저 고정하기 위한 문서입니다. 런타임 의존성, Docker, DB schema, 인증, OpenAI Realtime API 구현은 이후 커밋에서 추가합니다.
+> 현재 상태: 기반 의존성, Docker Compose, shadcn 설정, 테스트 설정, OpenAI Realtime WebRTC spike는 추가했습니다. `/realtime-spike`에서 인증/DB/저장 없이 실제 마이크와 "안녕" 텍스트 이벤트로 Realtime 이벤트 흐름을 확인할 수 있습니다. Prisma schema, Auth.js 로그인, 보호 라우트, durable conversation 저장은 다음 단계에서 구현합니다.
 
 ## 목표
 
@@ -17,7 +17,17 @@ AI Companion은 사용자가 웹에서 AI 음성 에이전트와 실시간으로
 
 ## 사용 방법
 
-최종 로컬 실행 흐름은 다음과 같이 구성할 예정입니다.
+현재 Realtime spike는 실제 OpenAI API key가 있을 때 다음처럼 확인합니다.
+
+```bash
+npm install
+cp .env.example .env.local
+npm run dev
+```
+
+`.env.local`에는 최소 `OPENAI_API_KEY`를 설정합니다. 이후 브라우저에서 `http://localhost:3000/realtime-spike`에 접속하고 마이크 권한을 허용합니다. 연결 후 "안녕" 버튼을 누르거나 직접 말하면 raw Realtime event, transcript, usage 후보를 화면에서 확인할 수 있습니다. 종료 시 raw event log는 로컬 `tmp/realtime-spike-events/` 아래에 저장됩니다.
+
+최종 MVP 로컬 실행 흐름은 Prisma schema, migration, seed user가 추가된 뒤 다음과 같이 구성할 예정입니다.
 
 ```bash
 npm install
@@ -44,9 +54,11 @@ PostgreSQL은 `docker-compose.yml`로 로컬에 띄우고, 웹 애플리케이�
 
 ## 구조 요약
 
-브라우저는 사용자의 마이크 오디오를 캡처하고, Next.js 서버가 발급한 짧은 수명의 Realtime credential로 OpenAI Realtime API에 WebRTC 연결을 맺습니다. Next.js 서버는 OpenAI API key를 브라우저에 노출하지 않고, 인증된 사용자 기준으로 로컬 대화 레코드를 만들고 최종 transcript와 필요한 이벤트를 저장합니다.
+최종 MVP 구조에서 브라우저는 사용자의 마이크 오디오를 캡처하고, Next.js 서버가 발급한 짧은 수명의 Realtime credential로 OpenAI Realtime API에 WebRTC 연결을 맺습니다. Next.js 서버는 OpenAI API key를 브라우저에 노출하지 않고, 인증된 사용자 기준으로 로컬 대화 레코드를 만들고 최종 transcript와 필요한 이벤트를 저장합니다.
 
 각 음성 대화는 우리 DB의 `conversationId`를 기준으로 하나의 대화 세션으로 관리합니다. 이 대화는 `userId`에 소속되고, OpenAI Realtime의 session/call id와 연결됩니다. Realtime에서 들어오는 개별 event는 event id로 구분해 같은 transcript나 event가 중복 저장되지 않게 합니다.
+
+현재 `/realtime-spike`는 이 목표 구조의 전단계입니다. `POST /api/realtime/client-secret`로 ephemeral credential만 발급하고, 인증 사용자/DB conversation/persistence 없이 Realtime 이벤트 형태와 저장 경계를 관찰합니다.
 
 상세 의사결정은 [ADR 0001](docs/adr/0001-realtime-voice-agent-architecture.md)에 기록합니다.
 Realtime WebRTC 이벤트 흐름과 앱 파생 상태 매핑은 [Realtime Lifecycle Notes](docs/realtime/realtime-lifecycle.md)에 정리합니다.
@@ -86,18 +98,28 @@ Realtime WebRTC 이벤트 흐름과 앱 파생 상태 매핑은 [Realtime Lifecy
 - 각 대화 세션은 `conversationId`를 기준으로 관리하고, 개별 Realtime event는 event id로 중복 저장을 방지합니다.
 - 한 커밋은 사람이 이해할 수 있는 단위로 유지하고, 중요한 의사결정은 README/ADR에 남깁니다.
 
-## 구현 계획
+## Realtime spike 결과
 
-1. README/ADR에 구현 범위, 아키텍처, 미구현 사항을 정리합니다.
-2. DB/Auth/OpenAI/env/test/shadcn 의존성을 추가합니다.
-3. OpenAI Realtime WebRTC를 아주 작게 구현해 "안녕" 정도의 대화를 테스트하고 응답 포맷을 확인합니다.
-4. spike 결과를 README/ADR에 반영합니다.
-5. Prisma schema, migration, seed user를 추가합니다.
-6. Auth.js 로그인과 보호 라우트를 구현합니다.
-7. ChatGPT realtime voice 채팅 UX를 참고해 voice chat UI shell을 구현합니다.
-8. Realtime session API와 WebRTC client flow를 본 구현합니다.
-9. transcript 저장과 대화 기록 조회를 구현합니다.
-10. 집중 테스트와 최종 README 정리를 진행합니다.
+2026-07-01 로컬 WebRTC spike에서는 `gpt-realtime-2` 모델로 실제 마이크 발화 2턴과 assistant 응답 2턴을 확인했습니다. raw log는 로컬 `tmp/realtime-spike-events/`에 저장되며 커밋하지 않습니다.
+
+- WebRTC에서는 microphone media track을 peer connection에 붙이면 별도 audio append client event 없이 VAD가 `input_audio_buffer.speech_started`, `input_audio_buffer.speech_stopped`, `input_audio_buffer.committed`를 발생시켰습니다.
+- 사용자 최종 transcript와 input transcription usage는 `conversation.item.input_audio_transcription.completed`에서 확인했습니다.
+- assistant 최종 transcript는 `response.output_audio_transcript.done`과 `response.done.response.output`에서 확인했고, response usage는 `response.done.response.usage`에서 확인했습니다.
+- 사용자가 assistant 출력 중 다시 말하면 `output_audio_buffer.cleared`와 `conversation.item.truncated`가 발생했습니다. 저장 모델에서는 interruption/truncation reconciliation이 필요합니다.
+- durable transcript 저장은 단순 문자열 append가 아니라 `event_id`, `item_id`, `response_id`를 기준으로 turn/message를 묶어야 합니다.
+
+## 구현 계획 / 진행 상태
+
+1. [x] README/ADR에 구현 범위, 아키텍처, 미구현 사항을 정리합니다.
+2. [x] DB/Auth/OpenAI/env/test/shadcn 의존성을 추가합니다.
+3. [x] OpenAI Realtime WebRTC를 아주 작게 구현해 "안녕" 정도의 대화를 테스트하고 응답 포맷을 확인합니다.
+4. [x] spike 결과를 README/ADR에 반영합니다.
+5. [ ] Prisma schema, migration, seed user를 추가합니다.
+6. [ ] Auth.js 로그인과 보호 라우트를 구현합니다.
+7. [ ] ChatGPT realtime voice 채팅 UX를 참고해 voice chat UI shell을 구현합니다.
+8. [ ] Realtime session API와 WebRTC client flow를 본 구현합니다.
+9. [ ] transcript 저장과 대화 기록 조회를 구현합니다.
+10. [ ] 집중 테스트와 최종 README 정리를 진행합니다.
 
 ## 추후 고려 사항
 
