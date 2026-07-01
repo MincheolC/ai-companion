@@ -49,6 +49,7 @@ PostgreSQL은 `docker-compose.yml`로 로컬에 띄우고, 웹 애플리케이�
 각 음성 대화는 우리 DB의 `conversationId`를 기준으로 하나의 대화 세션으로 관리합니다. 이 대화는 `userId`에 소속되고, OpenAI Realtime의 session/call id와 연결됩니다. Realtime에서 들어오는 개별 event는 event id로 구분해 같은 transcript나 event가 중복 저장되지 않게 합니다.
 
 상세 의사결정은 [ADR 0001](docs/adr/0001-realtime-voice-agent-architecture.md)에 기록합니다.
+Realtime WebRTC 이벤트 흐름과 앱 파생 상태 매핑은 [Realtime Lifecycle Notes](docs/realtime/realtime-lifecycle.md)에 정리합니다.
 
 ## 구현 범위
 

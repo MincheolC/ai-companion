@@ -73,7 +73,8 @@ spike에서 확인할 항목은 다음과 같습니다.
 - 어떤 id를 idempotent 저장 기준으로 사용할 수 있는지
 - delta event와 final/done event의 저장 경계를 어떻게 나누는 것이 자연스러운지
 
-spike 결과는 이 ADR 또는 후속 ADR에 반영한 뒤 durable schema를 확정합니다.
+spike에서 확인한 Realtime event lifecycle과 앱 파생 상태 매핑은 [Realtime Lifecycle Notes](../realtime/realtime-lifecycle.md)에 별도 정리합니다.
+이 결과를 이 ADR 또는 후속 ADR에 반영한 뒤 durable schema를 확정합니다.
 
 ### transcript와 event 저장 기준
 
