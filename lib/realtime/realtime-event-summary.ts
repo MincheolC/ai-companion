@@ -5,6 +5,15 @@ export type RealtimeTurnState =
   | "response_done"
   | "error";
 
+export type RealtimeTranscriptMessage = Readonly<{
+  content: string;
+  itemId: string | null;
+  responseId: string | null;
+  role: "USER" | "ASSISTANT";
+  sourceEventType: string;
+  status: "STREAMING" | "COMPLETED";
+}>;
+
 export type RealtimeEventSummary = Readonly<{
   eventCount: number;
   lastEventType: string | null;
@@ -13,6 +22,7 @@ export type RealtimeEventSummary = Readonly<{
   inputTranscript: string;
   assistantAudioTranscript: string;
   outputText: string;
+  transcriptMessages: readonly RealtimeTranscriptMessage[];
   responseDoneCount: number;
   lastInputTranscriptionUsage: unknown | null;
   lastUsage: unknown | null;
@@ -33,6 +43,7 @@ export function createEmptyRealtimeEventSummary(): RealtimeEventSummary {
     inputTranscript: "",
     assistantAudioTranscript: "",
     outputText: "",
+    transcriptMessages: [],
     responseDoneCount: 0,
     lastInputTranscriptionUsage: null,
     lastUsage: null,
@@ -77,21 +88,36 @@ export function summarizeRealtimeEvent(
   }
 
   if (eventType === "conversation.item.input_audio_transcription.completed") {
+    const transcript = readStringField(event, "transcript");
+
     return {
       ...nextBase,
-      inputTranscript: appendText(previous.inputTranscript, readStringField(event, "transcript")),
+      inputTranscript: appendText(previous.inputTranscript, transcript),
       lastInputTranscriptionUsage: readField(event, "usage") ?? null,
+      transcriptMessages: appendTranscriptMessage(previous.transcriptMessages, {
+        content: transcript,
+        itemId: readStringFieldOrNull(event, "item_id"),
+        responseId: readStringFieldOrNull(event, "response_id"),
+        role: "USER",
+        sourceEventType: eventType,
+        status: "COMPLETED",
+      }),
     };
   }
 
   if (eventType === "response.output_audio_transcript.delta") {
+    const delta = readStringField(event, "delta");
+
     return {
       ...nextBase,
       turnState: "assistant_speaking",
-      assistantAudioTranscript: appendText(
-        previous.assistantAudioTranscript,
-        readStringField(event, "delta"),
-      ),
+      assistantAudioTranscript: appendText(previous.assistantAudioTranscript, delta),
+      transcriptMessages: appendTranscriptDelta(previous.transcriptMessages, {
+        delta,
+        itemId: readStringFieldOrNull(event, "item_id"),
+        responseId: readStringFieldOrNull(event, "response_id"),
+        sourceEventType: eventType,
+      }),
     };
   }
 
@@ -102,6 +128,14 @@ export function summarizeRealtimeEvent(
       ...nextBase,
       turnState: "assistant_speaking",
       assistantAudioTranscript: transcript || previous.assistantAudioTranscript,
+      transcriptMessages: appendTranscriptMessage(previous.transcriptMessages, {
+        content: transcript,
+        itemId: readStringFieldOrNull(event, "item_id"),
+        responseId: readStringFieldOrNull(event, "response_id"),
+        role: "ASSISTANT",
+        sourceEventType: eventType,
+        status: "COMPLETED",
+      }),
     };
   }
 
@@ -163,6 +197,84 @@ function appendText(current: string, next: string): string {
   return `${current}${next}`;
 }
 
+function appendTranscriptDelta(
+  current: readonly RealtimeTranscriptMessage[],
+  next: Readonly<{
+    delta: string;
+    itemId: string | null;
+    responseId: string | null;
+    sourceEventType: string;
+  }>,
+): readonly RealtimeTranscriptMessage[] {
+  if (!next.delta) {
+    return current;
+  }
+
+  return appendTranscriptMessage(current, {
+    content: next.delta,
+    itemId: next.itemId,
+    responseId: next.responseId,
+    role: "ASSISTANT",
+    sourceEventType: next.sourceEventType,
+    status: "STREAMING",
+  });
+}
+
+function appendTranscriptMessage(
+  current: readonly RealtimeTranscriptMessage[],
+  next: RealtimeTranscriptMessage,
+): readonly RealtimeTranscriptMessage[] {
+  if (!next.content) {
+    return current;
+  }
+
+  const matchIndex = findTranscriptMessageIndex(current, next);
+
+  if (matchIndex === -1) {
+    return [...current, next];
+  }
+
+  return current.map((message, index) => {
+    if (index !== matchIndex) {
+      return message;
+    }
+
+    return {
+      ...message,
+      content:
+        next.status === "STREAMING" ? appendText(message.content, next.content) : next.content,
+      itemId: message.itemId ?? next.itemId,
+      responseId: message.responseId ?? next.responseId,
+      sourceEventType: next.sourceEventType,
+      status: next.status,
+    };
+  });
+}
+
+function findTranscriptMessageIndex(
+  current: readonly RealtimeTranscriptMessage[],
+  next: RealtimeTranscriptMessage,
+): number {
+  if (next.itemId) {
+    return current.findIndex(
+      (message) => message.role === next.role && message.itemId === next.itemId,
+    );
+  }
+
+  if (next.responseId) {
+    return current.findIndex(
+      (message) =>
+        message.role === next.role &&
+        message.responseId === next.responseId &&
+        message.itemId === null,
+    );
+  }
+
+  return current.findLastIndex(
+    (message) => message.role === next.role && message.status === "STREAMING",
+  );
+}
+
 function appendLimited(
   current: readonly string[],
   next: string | null,
@@ -183,6 +295,10 @@ function readStringField(value: unknown, field: string): string {
   const fieldValue = value[field];
 
   return typeof fieldValue === "string" ? fieldValue : "";
+}
+
+function readStringFieldOrNull(value: unknown, field: string): string | null {
+  return readStringField(value, field) || null;
 }
 
 function readRecordField(value: unknown, field: string): Record<string, unknown> | null {

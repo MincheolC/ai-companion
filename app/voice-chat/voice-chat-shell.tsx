@@ -11,7 +11,10 @@ import {
   RefreshCw,
 } from "lucide-react";
 
-import type { RealtimeTurnState } from "@/lib/realtime/realtime-event-summary";
+import type {
+  RealtimeTranscriptMessage,
+  RealtimeTurnState,
+} from "@/lib/realtime/realtime-event-summary";
 import { cn } from "@/lib/utils";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -116,8 +119,15 @@ export function VoiceChatShell() {
   } = useRealtimeVoiceSession();
   const statusMeta = STATUS_META[status];
   const hasTranscript = Boolean(
-    summary.inputTranscript || summary.assistantAudioTranscript || summary.outputText,
+    summary.transcriptMessages.length > 0 ||
+      summary.inputTranscript ||
+      summary.assistantAudioTranscript ||
+      summary.outputText,
   );
+  const transcriptMessages =
+    summary.transcriptMessages.length > 0
+      ? summary.transcriptMessages
+      : createLegacyTranscriptMessages(summary);
 
   return (
     <section className="grid flex-1 gap-4 py-6 xl:grid-cols-[minmax(300px,0.74fr)_minmax(0,1.26fr)]">
@@ -220,15 +230,14 @@ export function VoiceChatShell() {
           <CardContent className="flex flex-1 flex-col">
             {hasTranscript ? (
               <div className="grid flex-1 content-start gap-3">
-                <TranscriptBlock align="end" label="나" value={summary.inputTranscript} />
-                <TranscriptBlock
-                  align="start"
-                  label="AI"
-                  value={summary.assistantAudioTranscript || summary.outputText}
-                />
-                {summary.assistantAudioTranscript && summary.outputText ? (
-                  <TranscriptBlock align="start" label="AI 메시지" value={summary.outputText} />
-                ) : null}
+                {transcriptMessages.map((message, index) => (
+                  <TranscriptBlock
+                    key={`${message.role}-${message.itemId ?? message.responseId ?? index}`}
+                    align={message.role === "USER" ? "end" : "start"}
+                    label={message.role === "USER" ? "나" : "AI"}
+                    value={message.content}
+                  />
+                ))}
               </div>
             ) : (
               <div className="flex flex-1 flex-col items-center justify-center rounded-lg border border-dashed border-border bg-muted/30 px-4 py-8 text-center">
@@ -240,6 +249,51 @@ export function VoiceChatShell() {
       </aside>
     </section>
   );
+}
+
+function createLegacyTranscriptMessages(
+  summary: Readonly<{
+    assistantAudioTranscript: string;
+    inputTranscript: string;
+    outputText: string;
+  }>,
+): readonly RealtimeTranscriptMessage[] {
+  const messages: RealtimeTranscriptMessage[] = [];
+
+  if (summary.inputTranscript) {
+    messages.push({
+      content: summary.inputTranscript,
+      itemId: null,
+      responseId: null,
+      role: "USER",
+      sourceEventType: "legacy.inputTranscript",
+      status: "COMPLETED",
+    });
+  }
+
+  if (summary.assistantAudioTranscript || summary.outputText) {
+    messages.push({
+      content: summary.assistantAudioTranscript || summary.outputText,
+      itemId: null,
+      responseId: null,
+      role: "ASSISTANT",
+      sourceEventType: "legacy.assistantTranscript",
+      status: "COMPLETED",
+    });
+  }
+
+  if (summary.assistantAudioTranscript && summary.outputText) {
+    messages.push({
+      content: summary.outputText,
+      itemId: null,
+      responseId: null,
+      role: "ASSISTANT",
+      sourceEventType: "legacy.outputText",
+      status: "COMPLETED",
+    });
+  }
+
+  return messages;
 }
 
 function VoiceStateIndicator({ status }: Readonly<{ status: VoiceConnectionStatus }>) {
